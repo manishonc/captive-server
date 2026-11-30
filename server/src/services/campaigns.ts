@@ -29,6 +29,16 @@ import {
 } from './entitlements';
 import { recordSends } from './usage';
 import {
+  automationFeasibility,
+  automationMonthly,
+  autoRefillView,
+  firingsFromSends,
+  MONTH_DAYS,
+  type AutomationChannelRow,
+  type AutomationMonthly,
+  type AutoRefillView,
+} from './automationEstimate';
+import {
   creditsEnforcementMode,
   getCreditConfig,
   creditsForMessage,
@@ -176,6 +186,8 @@ interface AudienceMember {
   venueId: string | null;
   /** Splash language the guest chose; null when never recorded. */
   language: string | null;
+  /** When the guest signed up (ms); only materializeAudience sets it. */
+  createdAtMs?: number | null;
   /** Channel-specific suppressions captured at materialization time. */
   optOuts?: { email?: boolean; sms?: boolean; whatsapp?: boolean };
 }
@@ -273,9 +285,10 @@ export async function materializeAudience(campaign: CampaignDoc): Promise<Audien
         if (!hasMarketingConsent(u)) return;
         if (wantEntityType && u.entityType !== wantEntityType) return;
         if (wantLanguage && !matchesLanguageFilter(u.language, wantLanguage)) return;
+        const rawCreated = u.createdAt || u.timestamp;
+        const createdMs = rawCreated ? new Date(rawCreated?.toDate ? rawCreated.toDate() : rawCreated).getTime() : NaN;
         if (after !== null || before !== null) {
-          const raw = u.createdAt || u.timestamp;
-          const t = raw ? new Date(raw?.toDate ? raw.toDate() : raw).getTime() : NaN;
+          const t = createdMs;
           if (Number.isNaN(t)) return;
           if (after !== null && t < after) return;
           if (before !== null && t > before) return;
@@ -291,6 +304,7 @@ export async function materializeAudience(campaign: CampaignDoc): Promise<Audien
           accessPointId: u.captivePortalAccessPointId || null,
           venueId: apVenue.get(u.captivePortalAccessPointId) ?? null,
           language: normalizeLanguage(u.language),
+          createdAtMs: Number.isNaN(createdMs) ? null : createdMs,
           optOuts: {
             email: u.unsubscribed === true,
             sms: u.smsOptOut === true,
@@ -1470,6 +1484,16 @@ export async function estimateCampaignCredits(
  *
  * `addressablePool` is how many guests currently match the segment — a rough
  * ceiling on firings, not a promise, since the same guest can reconnect.
+ *
+ * Ariva #198 added, all additive (older CMS builds ignore them):
+ *  - `perChannel` / `sharedContended`: each channel checked against its own
+ *    budget plus the shared pool, the way the broadcast estimate does it.
+ *    `runsAffordable` and `sufficient` now come from the tightest channel, so
+ *    an empty SMS budget no longer reads "fine" next to a full email budget.
+ *  - `monthly`: runs per month from the automation's own firings, or a first
+ *    guess from recent Wi-Fi connects, times the per-run price.
+ *  - `autoRefill`: the wallet's auto-refill settings and what the monthly cap
+ *    has left, mirrored from cms `_lib/auto-refill.js`.
  */
 export async function estimateAutomationRun(
   campaignId: string,
@@ -1482,10 +1506,14 @@ export async function estimateAutomationRun(
       smsSegmentsPerMessage: number | null;
       addressablePool: number;
       spendable: number;
-      /** Firings the current balance covers, null when a run costs nothing. */
+      /** Runs the balance covers with every channel paid, null when a run costs nothing. */
       runsAffordable: number | null;
-      /** False when the balance cannot cover even one firing. */
+      /** False when some channel cannot pay for even one firing. */
       sufficient: boolean;
+      perChannel: AutomationChannelRow[];
+      sharedContended: boolean;
+      monthly: AutomationMonthly;
+      autoRefill: AutoRefillView;
       rateCardVersion: number;
       enforcementMode: string;
     }
@@ -1496,9 +1524,13 @@ export async function estimateAutomationRun(
   if (campaign.tenantUserId !== tenantUserId) return { ok: false, error: 'forbidden' };
 
   const config = await getCreditConfig();
-  const [audience, wallet] = await Promise.all([
+  const [audience, wallet, history] = await Promise.all([
     materializeAudience(campaign),
     getWalletSnapshot(tenantUserId).catch(() => null),
+    automationHistory(campaign.id).catch((err) => {
+      console.error('[CAMPAIGN estimate] automation history read failed:', err);
+      return null;
+    }),
   ]);
 
   const messages = (campaign.messages || []).filter((m) => campaign.channels.includes(m.channel));
@@ -1529,6 +1561,33 @@ export async function estimateAutomationRun(
   }
 
   const spendable = wallet?.spendable ?? 0;
+  // A suspended wallet spends nothing, whatever its balances say — the send
+  // path treats it as empty, so the estimate does too.
+  const balances = wallet && !wallet.suspended ? wallet.channelBalances : null;
+  const feasibility = wallet?.suspended
+    ? automationFeasibility(null, 0, creditsPerChannel)
+    : automationFeasibility(balances, spendable, creditsPerChannel);
+
+  // A first guess only matters while there is no history of its own.
+  const guess30d =
+    history && history.firings > 0
+      ? null
+      : await firstGuessFirings(campaign, audience).catch((err) => {
+          console.error('[CAMPAIGN estimate] first-guess read failed:', err);
+          return null;
+        });
+
+  const currency = config.defaultCurrency;
+  const monthly = automationMonthly({
+    creditsPerRun,
+    history,
+    guess30d,
+    creditsPerUnit: config.currencies?.[currency]?.creditsPerUnit || 0,
+    currency,
+  });
+
+  const usedChannels = CAMPAIGN_CHANNELS.filter((c) => creditsPerChannel[c] > 0);
+  const autoRefill = autoRefillView(wallet?.autoRefill ?? null, config, usedChannels, monthly.costPerMonthMinor);
 
   return {
     ok: true,
@@ -1537,12 +1596,87 @@ export async function estimateAutomationRun(
     smsSegmentsPerMessage: smsSegs,
     addressablePool: audience.length,
     spendable,
-    runsAffordable: creditsPerRun > 0 ? Math.floor(spendable / creditsPerRun) : null,
+    runsAffordable: feasibility.runsAffordable,
     // A zero-cost automation (no messages yet) is not "insufficient".
-    sufficient: creditsPerRun === 0 || spendable >= creditsPerRun,
+    sufficient: feasibility.sufficient,
+    perChannel: feasibility.perChannel,
+    sharedContended: feasibility.sharedContended,
+    monthly,
+    autoRefill,
     rateCardVersion: config.rateCardVersion,
     enforcementMode: creditsEnforcementMode(),
   };
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The automation's own firings in the last 30 days, from its send records.
+ *
+ * Single-field query on `campaignId` (auto-indexed, no composite index to
+ * add), projected to the three fields the count needs. Test sends and anything
+ * not written by the automation path are left out by `source`.
+ */
+async function automationHistory(campaignId: string): Promise<{ firings: number; windowDays: number } | null> {
+  const snap = await db
+    .collection(CAMPAIGN_SENDS)
+    .where('campaignId', '==', campaignId)
+    .select('scheduledAt', 'messageIndex', 'source')
+    .get();
+  const records: Array<{ at: number | null; messageIndex: number | null }> = [];
+  snap.forEach((d) => {
+    const r = d.data();
+    if (r.source !== 'automation') return;
+    const raw = r.scheduledAt;
+    const at = raw?.toMillis ? raw.toMillis() : raw ? new Date(raw).getTime() : null;
+    records.push({ at: at !== null && Number.isFinite(at) ? at : null, messageIndex: typeof r.messageIndex === 'number' ? r.messageIndex : null });
+  });
+  return firingsFromSends(records, Date.now());
+}
+
+/**
+ * How often this automation WOULD have fired in the last 30 days, for one that
+ * has no firings of its own yet. The audience is already consent- and
+ * segment-filtered, which is the same gate the send path applies.
+ *
+ *  - on connect (a first sign-up) and "days after sign-up": guests in the
+ *    audience who signed up in the last 30 days — one firing each
+ *  - on reconnect: their return visits in the session log over the last 30
+ *    days (one per visit, not per guest)
+ *  - anything else: 0 — nothing fires it today
+ */
+async function firstGuessFirings(campaign: CampaignDoc, audience: AudienceMember[]): Promise<number> {
+  const since = Date.now() - MONTH_DAYS * DAY_MS;
+  const trigger: CampaignTrigger = campaign.trigger || {};
+  const signUps = () => audience.filter((m) => (m.createdAtMs ?? 0) >= since).length;
+
+  if (trigger.kind === 'dateRelative') return signUps();
+  if (trigger.kind !== 'wifiEvent') return 0;
+  if (trigger.wifiEvent === 'onConnect') return signUps();
+  if (trigger.wifiEvent !== 'onReconnect') return 0;
+
+  const guests = new Set(audience.map((m) => m.guestId));
+  const apIds = Array.from(new Set(audience.map((m) => m.accessPointId).filter((x): x is string => !!x)));
+  if (apIds.length === 0) return 0;
+
+  let visits = 0;
+  // (accessPointId, wifiEvent) is an existing composite index on the session log.
+  await Promise.all(
+    apIds.map(async (apId) => {
+      const snap = await db
+        .collection('CaptivePortal_Sessions')
+        .where('accessPointId', '==', apId)
+        .where('wifiEvent', '==', 'onReconnect')
+        .select('wifiGuestId', 'createdAt')
+        .get();
+      snap.forEach((d) => {
+        const r = d.data();
+        const at = r.createdAt?.toMillis ? r.createdAt.toMillis() : 0;
+        if (at >= since && guests.has(r.wifiGuestId)) visits += 1;
+      });
+    }),
+  );
+  return visits;
 }
 
 /**
@@ -2022,6 +2156,20 @@ export async function fireAutomationsForGuest(
             scheduledAt: FieldValue.serverTimestamp(),
           })
           .catch(() => {});
+        // Count it on the campaign so the editor's held banner shows (Ariva
+        // #198). Field paths, not a map write: concurrent firings each add one.
+        // Automations are NOT retried after a top-up — a welcome text hours
+        // late reads oddly — so nothing ever clears these; the CMS shows them
+        // while `lastHeldAt` is recent.
+        await doc.ref
+          .update({
+            heldCount: FieldValue.increment(1),
+            [`heldPerChannel.${channel}.count`]: FieldValue.increment(1),
+            [`heldPerChannel.${channel}.credits`]: FieldValue.increment(msgCost),
+            lastHeldAt: FieldValue.serverTimestamp(),
+            lastHeldChannel: channel,
+          })
+          .catch((err) => console.error('[CAMPAIGN AUTOMATION held count]', err));
         await onCreditsSpent(campaign.tenantUserId).catch(() => {});
         continue;
       }
