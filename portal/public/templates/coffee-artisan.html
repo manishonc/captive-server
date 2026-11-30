@@ -381,20 +381,15 @@
     </div>
 
     <div id="step2" class="step hidden">
-      <h2 class="consent-heading">We care about your privacy</h2>
-      <p class="consent-sub">Stay in touch with us and find out more about the best offers</p>
+      <h2 class="consent-heading">Stay in touch?</h2>
+      <p class="consent-sub">Get news and offers from this venue. Your WiFi works either way.</p>
       <div class="consent-box">
-        <p>I consent to the collection and use of my personal data, provided via WiFi portal
-        registration, by this venue for marketing purposes. I understand that I may withdraw my
-        consent at any time, and that this will not affect the legality of any processing carried
-        out prior to my withdrawal.</p>
-        <p>I also consent to receiving marketing communications from this venue via email or other
-        electronic means. I understand that I can unsubscribe at any time using the method provided
-        in each communication.</p>
+        <p>I'd like to receive news and offers from this venue by email, SMS or WhatsApp, using the contact details I entered.</p>
+        <p>I can stop at any time with the unsubscribe link in any email, or by replying STOP to an SMS or WhatsApp message.</p>
       </div>
       <p class="error-msg" id="step2Error"></p>
-      <button class="btn-primary" id="btnAccept" onclick="submitConsent(true)">Accept</button>
-      <button class="btn-text" id="btnDecline" onclick="submitConsent(false)">I don't want to stay in touch.</button>
+      <button class="btn-primary" id="btnAccept" onclick="submitConsent(true)">Yes, keep me posted</button>
+      <button class="btn-text" id="btnDecline" onclick="submitConsent(false)">No thanks, just connect</button>
       <form id="portalForm" action="/submit" method="POST" style="display:none">
         <input type="hidden" id="f_firstName"        name="firstName">
         <input type="hidden" id="f_lastName"         name="lastName">
@@ -411,7 +406,7 @@
 
     <div class="site-footer">
       <div class="footer-privacy">
-        By connecting, you agree to our
+        For more information see our
         <a id="privacyLink" onclick="openDoc(event,'privacy')">Privacy Policy</a>
         and <a id="termsLink" onclick="openDoc(event,'terms')">Terms of Service</a>.
       </div>

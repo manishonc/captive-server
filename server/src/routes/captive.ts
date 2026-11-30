@@ -31,6 +31,7 @@ import { parseDeviceTimeZone } from '../adaptive/core/runtime/deviceTz';
 import { resolveVerification, VERIFICATION_PAGE_DEFAULTS } from '../services/verificationConfig';
 import { normalizeMac } from '../services/verificationToken';
 import { scopeKeyFor } from '../services/guestOtp';
+import { withLegacyConsentUpgraded } from '../services/consentPageUpgrade';
 
 const router = Router();
 
@@ -970,17 +971,21 @@ const LOGIN_PAGE_DEFAULTS: LoginPageConfig = {
 };
 
 // bodyParagraphs must stay byte-identical to the copy baked into the templates'
-// .consent-box (and the legacy CONSENT_TEXT in form-logic.js) so default-config
-// venues don't flash mismatched text when JS re-applies the config.
+// .consent-box (and CONSENT_DEFAULTS_EN in portal/public/js/config.js) so
+// default-config venues don't flash mismatched text when JS re-applies the config.
+// The consent step asks about marketing only; the Terms and Privacy Policy are a
+// separate notice under the login button. The previous default is recognised and
+// upgraded by services/consentPageUpgrade.ts.
+// DRAFT wording (30 Nov 2026), pending legal review by Nitin.
 const CONSENT_PAGE_DEFAULTS: ConsentPageConfig = {
-  heading: 'We care about your privacy',
-  subheading: 'Stay in touch with us and find out more about the best offers',
+  heading: 'Stay in touch?',
+  subheading: 'Get news and offers from this venue. Your WiFi works either way.',
   bodyParagraphs: [
-    'I consent to the collection and use of my personal data, provided via WiFi portal registration, by this venue for marketing purposes. I understand that I may withdraw my consent at any time, and that this will not affect the legality of any processing carried out prior to my withdrawal.',
-    'I also consent to receiving marketing communications from this venue via email or other electronic means. I understand that I can unsubscribe at any time using the method provided in each communication.',
+    "I'd like to receive news and offers from this venue by email, SMS or WhatsApp, using the contact details I entered.",
+    'I can stop at any time with the unsubscribe link in any email, or by replying STOP to an SMS or WhatsApp message.',
   ],
-  acceptButtonText: 'Accept',
-  declineButtonText: "I don't want to stay in touch.",
+  acceptButtonText: 'Yes, keep me posted',
+  declineButtonText: 'No thanks, just connect',
 };
 
 const SPLASH_DEFAULTS = {
@@ -1059,7 +1064,10 @@ function mergeConsentPage(docData: Record<string, any>): ConsentPageConfig {
  * resolution as the real thing — a preview that skipped any of it would be a
  * preview of something the guest will never see.
  */
-function buildEffectiveConfig(docData: Record<string, any>): Record<string, unknown> {
+function buildEffectiveConfig(storedDoc: Record<string, any>): Record<string, unknown> {
+  // A consent field still holding the old platform default (and its translations)
+  // gets the current default instead; text the venue wrote is kept.
+  const docData = withLegacyConsentUpgraded(storedDoc);
   const config: Record<string, unknown> = { ...SPLASH_DEFAULTS, ...docData };
   // The top-level spread is shallow — a partial connectedPage doc would clobber
   // the nested defaults, so merge that object explicitly.
