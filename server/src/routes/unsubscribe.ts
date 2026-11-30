@@ -61,6 +61,9 @@ async function applyUnsubscribe(payload: UnsubscribePayload): Promise<void> {
     // path that reads them (not just `unsubscribed`) excludes this guest.
     marketingOptIn: false,
     'marketingConsent.given': false,
+    // Proof of the withdrawal on the consent record itself (task #204 item 5).
+    'marketingConsent.withdrawnAt': new Date().toISOString(),
+    'marketingConsent.withdrawnVia': 'unsubscribe_link',
   });
 
   const email = snap.data()?.email;
