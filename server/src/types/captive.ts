@@ -1,10 +1,42 @@
 import { FieldValue } from 'firebase-admin/firestore';
 
+/** The Terms / Privacy Policy document a guest could open when they connected (task #204 item 5). */
+export interface ConsentDocumentRef {
+  /** CaptivePortal_Documents id. */
+  id: string;
+  /** The document's currentVersion at that moment (null: a legacy doc written without one). */
+  version: number | null;
+  /** venue = the venue's own document; platform_default = HeidiFi's default; legacy = an old published doc. */
+  scope: 'venue' | 'platform_default' | 'legacy';
+  /** The translation served ('de', 'fr', 'it'). Absent = the document's main text, as on its versions rows. */
+  language?: string;
+  /** SHA-256 (hex) of the exact text served. */
+  sha256: string;
+  /** The published document had no text. */
+  empty?: true;
+}
+
 export interface ConsentRecord {
   given: boolean;
-  timestamp: string;   // ISO 8601 — moment checkbox was checked
-  version: string;     // '1.0' — bump when policy text changes
-  text?: string;       // exact consent copy shown to the user
+  timestamp: string;   // ISO 8601 — the phone's clock when the guest tapped
+  version: string;     // '1.0' before task #204 item 5; '2' = the proof fields below are set
+  text?: string;       // the exact words this answer refers to
+  // Proof of consent (version '2'), set by the server — services/consentProof.ts:
+  /** Those words were on screen (the Terms / Privacy notice, or the marketing step). Absent: older portal build. */
+  asked?: boolean;
+  /** ISO 8601, the server's clock. */
+  recordedAt?: string;
+  /** SHA-256 (hex) of `text`. */
+  screenSha256?: string;
+  /** The splash language the guest used. Absent: the venue offers one language. */
+  screenLanguage?: string;
+  /** Terms / Privacy, when given: the document the guest could open. null = nothing was published. */
+  document?: ConsentDocumentRef | null;
+  /** Terms / Privacy: the document could not be read at that moment (logged). */
+  documentLookupFailed?: true;
+  /** Marketing: ISO 8601, when the guest withdrew with the unsubscribe link. */
+  withdrawnAt?: string;
+  withdrawnVia?: 'unsubscribe_link';
 }
 
 export interface CreateUserRequestBody {
@@ -23,13 +55,13 @@ export interface CreateUserRequestBody {
   termsConsent?: ConsentRecord;
   marketingConsent?: ConsentRecord;
   /** The guest saw the consent step and tapped Accept or "I don't want to stay in touch". False or
-   *  absent when the venue hides the step (or from an older portal build). Only Adaptive reads it,
-   *  so an explicit no can take back an earlier yes; it is never stored on the guest record. */
+   *  absent when the venue hides the step (or from an older portal build). Adaptive reads it, so an
+   *  explicit no can take back an earlier yes; stored as `asked` on marketingConsent (task #204 item 5). */
   consentAsked?: boolean;
   /** The Terms / Privacy Policy notice under the login button was on screen when the guest tapped
    *  it (task #204 item 4). Then privacyPolicyConsent / termsConsent carry that notice as `text`.
    *  False when the venue switched both document links off; absent from older portal builds.
-   *  Not stored yet: item 5 (proof of consent) records it as `asked` on those two records. */
+   *  Stored as `asked` on those two records (task #204 item 5, services/consentProof.ts). */
   noticeShown?: boolean;
   /** Raw {fieldId: value} answers for loginPage.customFields — validated server-side. */
   splashResponses?: Record<string, unknown>;
@@ -289,6 +321,13 @@ export interface CaptivePortalSessionDocument {
   ip: string;
   timestamp: string;
   createdAt: FieldValue;
+  /** This visit's proof of consent (task #204 item 5): the three records as built for this login.
+   *  The guest record keeps the latest answer; each visit keeps its own here. */
+  consent?: {
+    privacyPolicyConsent: ConsentRecord;
+    termsConsent: ConsentRecord;
+    marketingConsent: ConsentRecord;
+  };
 }
 
 export type UnifiControllerType = 'classic' | 'udm';
@@ -316,13 +355,13 @@ export interface UnifiAuthorizeRequestBody {
   termsConsent?: ConsentRecord;
   marketingConsent?: ConsentRecord;
   /** The guest saw the consent step and tapped Accept or "I don't want to stay in touch". False or
-   *  absent when the venue hides the step (or from an older portal build). Only Adaptive reads it,
-   *  so an explicit no can take back an earlier yes; it is never stored on the guest record. */
+   *  absent when the venue hides the step (or from an older portal build). Adaptive reads it, so an
+   *  explicit no can take back an earlier yes; stored as `asked` on marketingConsent (task #204 item 5). */
   consentAsked?: boolean;
   /** The Terms / Privacy Policy notice under the login button was on screen when the guest tapped
    *  it (task #204 item 4). Then privacyPolicyConsent / termsConsent carry that notice as `text`.
    *  False when the venue switched both document links off; absent from older portal builds.
-   *  Not stored yet: item 5 (proof of consent) records it as `asked` on those two records. */
+   *  Stored as `asked` on those two records (task #204 item 5, services/consentProof.ts). */
   noticeShown?: boolean;
   /** Raw {fieldId: value} answers for loginPage.customFields — validated server-side. */
   splashResponses?: Record<string, unknown>;

@@ -43,6 +43,12 @@ export interface ConnectHookInput {
    * (identity/resolve.ts). False or absent: the venue hides the step (or an older portal build).
    */
   consentAsked?: boolean;
+  /**
+   * SHA-256 of the marketing words on screen (task #204 item 5, services/consentProof.ts). The
+   * consent ledger keeps it as `sourceRef.consentTextHash`, so a grant or revoke points at the
+   * exact words stored on the guest record. Null when the consent step was hidden.
+   */
+  consentTextHash?: string | null;
   language: string | null;
   firstName: string | null;
   lastName: string | null;
@@ -118,7 +124,7 @@ export async function adaptiveOnConnect(input: ConnectHookInput): Promise<void> 
     source: 'portal',
     occurredAt: new Date(occurredAt),
     recordedAt: FieldValue.serverTimestamp(), // commit time (the rollups read the log in this order)
-    data: { apId: input.accessPointId, route: input.route, consentGiven: input.consentGiven, consentAsked: input.consentAsked === true, lang: input.language },
+    data: { apId: input.accessPointId, route: input.route, consentGiven: input.consentGiven, consentAsked: input.consentAsked === true, consentTextHash: input.consentTextHash ?? null, lang: input.language },
     expireAt: retentionFrom(occurredAt),
     schemaVersion: SCHEMA_VERSION,
   });

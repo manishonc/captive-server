@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { db } from '../firebase';
 import { FieldValue } from 'firebase-admin/firestore';
-import { CreateUserRequestBody, CaptivePortalUserDocument, CaptivePortalMarketingDocument, CaptivePortalSessionDocument, ConnectedPageField, ConnectedFormResponse, ConsentRecord, LoginPageConfig, ConsentPageConfig, WifiEvent, UnifiAuthorizeRequestBody, UnifiConfig } from '../types/captive';
+import { CreateUserRequestBody, CaptivePortalUserDocument, CaptivePortalMarketingDocument, CaptivePortalSessionDocument, ConnectedPageField, ConnectedFormResponse, LoginPageConfig, ConsentPageConfig, WifiEvent, UnifiAuthorizeRequestBody, UnifiConfig } from '../types/captive';
 import { scheduleSms, toE164 } from '../services/twilio';
 import { sendEmail } from '../services/brevo';
 import { sendWhatsAppTemplate, toE164 as toE164WA, WhatsAppTemplateComponent } from '../services/whatsapp';
@@ -32,14 +32,10 @@ import { resolveVerification, VERIFICATION_PAGE_DEFAULTS } from '../services/ver
 import { normalizeMac } from '../services/verificationToken';
 import { scopeKeyFor } from '../services/guestOtp';
 import { withLegacyConsentUpgraded } from '../services/consentPageUpgrade';
+import { buildConsentProof, documentsNeeded, reconnectConsentUpdates } from '../services/consentProof';
+import { DOC_TYPES_PRIVACY, DOC_TYPES_TERMS, guestDocView, lookupConsentDocuments, resolvePortalDocument, resolveVenueIdFromApmac } from '../services/portalDocuments';
 
 const router = Router();
-
-const defaultConsent = (): ConsentRecord => ({
-  given: false,
-  timestamp: new Date().toISOString(),
-  version: '1.0',
-});
 
 const FIELD_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
@@ -118,9 +114,6 @@ router.post('/create-user', async (req: Request<{}, {}, CreateUserRequestBody>, 
     ip,
     url,
     post,
-    privacyPolicyConsent,
-    termsConsent,
-    marketingConsent,
   } = req.body;
   const timestamp = req.body.timestamp || new Date().toISOString();
 
@@ -153,6 +146,10 @@ router.post('/create-user', async (req: Request<{}, {}, CreateUserRequestBody>, 
     console.error('[APMAC LOOKUP ERROR]', err);
   }
 
+  // Proof of consent (task #204 item 5): which Terms / Privacy Policy version this guest could
+  // open. Looked up while the checks below run; never rejects.
+  const consentDocs = lookupConsentDocuments(documentsNeeded(req.body), { venueId, apmac, language: normalizeLanguage(req.body.language) });
+
   // Verification gate. Runs before any write so an unverified guest leaves no
   // trace. No-ops (ok:true) for every venue that does not require verification.
   const gate = await checkVerificationGate({
@@ -183,7 +180,9 @@ router.post('/create-user', async (req: Request<{}, {}, CreateUserRequestBody>, 
   }
 
   const wifiEvent: WifiEvent = existingWifiGuestId ? 'onReconnect' : 'onConnect';
-  const marketingOptIn = marketingConsent?.given ?? false;
+  // The three records as stored: the server's time, the hash of the words on screen, the documents.
+  const proof = buildConsentProof(req.body, await consentDocs, { recordedAt: new Date().toISOString(), language: normalizeLanguage(req.body.language) });
+  const marketingOptIn = proof.marketingConsent.given;
   const splashFormResponses = await buildSplashFormResponses(venueId, req.body.splashResponses);
   // null when the guest never chose (single-language venue, or an older portal
   // build). Left off the document entirely in that case rather than defaulted,
@@ -222,9 +221,9 @@ router.post('/create-user', async (req: Request<{}, {}, CreateUserRequestBody>, 
       captivePortalAccessPointId,
       connectionCount: 1,
       marketingOptIn,
-      privacyPolicyConsent: privacyPolicyConsent || defaultConsent(),
-      termsConsent: termsConsent || defaultConsent(),
-      marketingConsent: marketingConsent || defaultConsent(),
+      privacyPolicyConsent: proof.privacyPolicyConsent,
+      termsConsent: proof.termsConsent,
+      marketingConsent: proof.marketingConsent,
       ...(Object.keys(splashFormResponses).length ? { splashFormResponses } : {}),
       ...(guestLanguage ? { language: guestLanguage } : {}),
       ...(birthdayMonth ? { birthdayMonth } : {}),
@@ -253,6 +252,8 @@ router.post('/create-user', async (req: Request<{}, {}, CreateUserRequestBody>, 
       // Same rule for the birthday month: a new answer replaces, a skip keeps.
       ...(birthdayMonth ? { birthdayMonth } : {}),
       ...verificationFields(gate),
+      // And for consent: only an answer the guest gave this time replaces the stored one.
+      ...reconnectConsentUpdates(proof),
     };
     for (const [id, response] of Object.entries(splashFormResponses)) {
       reconnectUpdates[`splashFormResponses.${id}`] = response;
@@ -272,6 +273,7 @@ router.post('/create-user', async (req: Request<{}, {}, CreateUserRequestBody>, 
       ip: ip || '',
       timestamp,
       createdAt: FieldValue.serverTimestamp(),
+      consent: proof,
     };
     db.collection('CaptivePortal_Sessions').add(sessionDoc)
       .catch((err) => console.error('[SESSION LOG ERROR]', err));
@@ -305,6 +307,7 @@ router.post('/create-user', async (req: Request<{}, {}, CreateUserRequestBody>, 
       apVendor,
       consentGiven: marketingOptIn,
       consentAsked: req.body.consentAsked === true,
+      consentTextHash: proof.marketingConsent.screenSha256 ?? null,
       language: guestLanguage,
       birthdayMonth,
       friendCode,
@@ -809,117 +812,15 @@ async function scheduleEmailForEvent(
 //       when a user disconnects from the WiFi network.
 
 // ── Guest-facing Terms/Privacy documents (CaptivePortal_Documents) ─────────
-// Resolution order: venue override (scope='entity', entityId=venueId) → global
-// platform default (scope='global') → legacy docs written before the scope field
-// existed (identified by a published:true boolean; the CMS writes status instead).
-// Terms lists the canonical CMS type first and the pre-rename alias second.
-const DOC_TYPES_PRIVACY = ['privacy_policy'];
-const DOC_TYPES_TERMS   = ['terms_conditions', 'terms_of_service'];
-
-async function resolveVenueIdFromApmac(apmac: string): Promise<string | null> {
-  const mac = String(apmac || '').toLowerCase().trim();
-  if (!mac) return null;
-  try {
-    const snap = await db.collection('CaptivePortal_AccessPoints')
-      .where('mac', '==', mac)
-      .limit(1)
-      .get();
-    if (snap.empty) return null;
-    return snap.docs[0].data().venueId || null;
-  } catch (err) {
-    console.error('[DOCUMENTS] AP lookup error:', err);
-    return null;
-  }
-}
-
-type PortalDocContent = { title?: string; content?: string; language?: string };
-
-/**
- * Pick a language variant WITHIN an already-chosen document.
- *
- * Scope resolves before language, deliberately: a venue's own published terms in
- * its default language outrank a translated platform default. Mixing the two
- * tiers per-language would show a guest terms the venue never adopted, which is
- * a worse outcome than showing adopted terms in the wrong language.
- *
- * Variants live under `translations.<code> = { title, content }`; the base
- * title/latestContent are the document's default-language text.
- */
-function pickDocLanguage(
-  data: FirebaseFirestore.DocumentData | undefined,
-  language: string | null,
-): PortalDocContent {
-  const base: PortalDocContent = { title: data?.title, content: data?.latestContent };
-  if (!language) return base;
-  const variant = data?.translations?.[language];
-  if (!variant || typeof variant !== 'object') return base;
-  const content = typeof variant.content === 'string' && variant.content.trim()
-    ? variant.content
-    : base.content;
-  // A variant with a title but no content is half-authored; take whichever
-  // fields are actually present rather than dropping the whole variant.
-  return {
-    title: typeof variant.title === 'string' && variant.title.trim() ? variant.title : base.title,
-    content,
-    ...(content !== base.content ? { language } : {}),
-  };
-}
-
-function docFromSnap(
-  snapshot: FirebaseFirestore.QuerySnapshot,
-  language: string | null = null,
-): PortalDocContent | null {
-  if (snapshot.empty) return null;
-  return pickDocLanguage(snapshot.docs[0].data(), language);
-}
-
-async function fetchDocumentForVenue(
-  types: string[],
-  venueId: string | null,
-  language: string | null = null,
-): Promise<PortalDocContent | null> {
-  const collection = db.collection('CaptivePortal_Documents');
-
-  if (venueId) {
-    const overrideSnap = await collection
-      .where('type', 'in', types)
-      .where('scope', '==', 'entity')
-      .where('entityId', '==', venueId)
-      .where('status', '==', 'published')
-      .limit(1)
-      .get();
-    const override = docFromSnap(overrideSnap, language);
-    if (override) {
-      console.log(`[DOCUMENTS] Venue override for type in [${types}] venue=${venueId}`);
-      return override;
-    }
-  }
-
-  const globalSnap = await collection
-    .where('type', 'in', types)
-    .where('scope', '==', 'global')
-    .where('status', '==', 'published')
-    .limit(1)
-    .get();
-  const globalDoc = docFromSnap(globalSnap, language);
-  if (globalDoc) return globalDoc;
-
-  const legacySnap = await collection
-    .where('type', 'in', types)
-    .where('published', '==', true)
-    .limit(1)
-    .get();
-  const legacyDoc = docFromSnap(legacySnap, language);
-  if (!legacyDoc) console.warn(`[DOCUMENTS] No published document found for types=[${types}]`);
-  return legacyDoc;
-}
+// Which document a guest gets is decided in services/portalDocuments.ts, shared with
+// the proof of consent stored at login, so both always name the same document.
 
 router.get('/privacy-policy', async (req, res) => {
   try {
     const venueId = await resolveVenueIdFromApmac(String(req.query.apmac || ''));
-    const doc = await fetchDocumentForVenue(DOC_TYPES_PRIVACY, venueId, normalizeLanguage(req.query.lang));
+    const doc = await resolvePortalDocument(DOC_TYPES_PRIVACY, venueId, normalizeLanguage(req.query.lang));
     if (!doc) return res.status(404).json({ success: false });
-    res.json({ success: true, ...doc });
+    res.json({ success: true, ...guestDocView(doc) });
   } catch (err) {
     console.error('[PRIVACY POLICY ERROR]', err);
     res.status(500).json({ success: false });
@@ -929,9 +830,9 @@ router.get('/privacy-policy', async (req, res) => {
 router.get('/terms', async (req, res) => {
   try {
     const venueId = await resolveVenueIdFromApmac(String(req.query.apmac || ''));
-    const doc = await fetchDocumentForVenue(DOC_TYPES_TERMS, venueId, normalizeLanguage(req.query.lang));
+    const doc = await resolvePortalDocument(DOC_TYPES_TERMS, venueId, normalizeLanguage(req.query.lang));
     if (!doc) return res.status(404).json({ success: false });
-    res.json({ success: true, ...doc });
+    res.json({ success: true, ...guestDocView(doc) });
   } catch (err) {
     console.error('[TERMS ERROR]', err);
     res.status(500).json({ success: false });
@@ -1370,9 +1271,6 @@ router.post('/unifi/authorize', async (req: Request<{}, {}, UnifiAuthorizeReques
     apMac,
     url,
     ssid,
-    privacyPolicyConsent,
-    termsConsent,
-    marketingConsent,
   } = req.body;
   const timestamp = req.body.timestamp || new Date().toISOString();
 
@@ -1432,6 +1330,9 @@ router.post('/unifi/authorize', async (req: Request<{}, {}, UnifiAuthorizeReques
     return res.status(500).json({ success: false, message: 'Internal error' });
   }
 
+  // Proof of consent (task #204 item 5), as in /create-user. Never rejects.
+  const consentDocs = lookupConsentDocuments(documentsNeeded(req.body), { venueId, apmac: normalizedApMac, language: normalizeLanguage(req.body.language) });
+
   // Verification gate — MUST run before unifiAuthorizeGuest. After that call the
   // controller has already opened the firewall for this device, so refusing
   // afterwards would deny nothing.
@@ -1471,7 +1372,9 @@ router.post('/unifi/authorize', async (req: Request<{}, {}, UnifiAuthorizeReques
   }
 
   const wifiEvent: WifiEvent = existingWifiGuestId ? 'onReconnect' : 'onConnect';
-  const marketingOptIn = marketingConsent?.given ?? false;
+  // The three records as stored: the server's time, the hash of the words on screen, the documents.
+  const proof = buildConsentProof(req.body, await consentDocs, { recordedAt: new Date().toISOString(), language: normalizeLanguage(req.body.language) });
+  const marketingOptIn = proof.marketingConsent.given;
   const splashFormResponses = await buildSplashFormResponses(venueId, req.body.splashResponses);
   const guestLanguage = normalizeLanguage(req.body.language);
   const birthdayMonth = parseBirthdayMonth(req.body.birthdayMonth);
@@ -1497,9 +1400,9 @@ router.post('/unifi/authorize', async (req: Request<{}, {}, UnifiAuthorizeReques
       captivePortalAccessPointId,
       connectionCount: 1,
       marketingOptIn,
-      privacyPolicyConsent: privacyPolicyConsent || defaultConsent(),
-      termsConsent: termsConsent || defaultConsent(),
-      marketingConsent: marketingConsent || defaultConsent(),
+      privacyPolicyConsent: proof.privacyPolicyConsent,
+      termsConsent: proof.termsConsent,
+      marketingConsent: proof.marketingConsent,
       ...(Object.keys(splashFormResponses).length ? { splashFormResponses } : {}),
       ...(guestLanguage ? { language: guestLanguage } : {}),
       ...(birthdayMonth ? { birthdayMonth } : {}),
@@ -1523,6 +1426,7 @@ router.post('/unifi/authorize', async (req: Request<{}, {}, UnifiAuthorizeReques
       ...(guestLanguage ? { language: guestLanguage } : {}),
       ...(birthdayMonth ? { birthdayMonth } : {}),
       ...verificationFields(gate),
+      ...reconnectConsentUpdates(proof),
     };
     for (const [id, response] of Object.entries(splashFormResponses)) {
       reconnectUpdates[`splashFormResponses.${id}`] = response;
@@ -1541,6 +1445,7 @@ router.post('/unifi/authorize', async (req: Request<{}, {}, UnifiAuthorizeReques
       ip: '',
       timestamp,
       createdAt: FieldValue.serverTimestamp(),
+      consent: proof,
     };
     db.collection('CaptivePortal_Sessions').add(sessionDoc)
       .catch((err) => console.error('[UNIFI SESSION LOG ERROR]', err));
@@ -1573,6 +1478,7 @@ router.post('/unifi/authorize', async (req: Request<{}, {}, UnifiAuthorizeReques
       apVendor: 'unifi',
       consentGiven: marketingOptIn,
       consentAsked: req.body.consentAsked === true,
+      consentTextHash: proof.marketingConsent.screenSha256 ?? null,
       language: guestLanguage,
       birthdayMonth,
       friendCode,

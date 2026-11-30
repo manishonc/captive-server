@@ -250,6 +250,8 @@ async function handleConnect(event: EngineEvent, guest: GuestPayload, env: Route
     consentGiven: event.data.consentGiven === true,
     // An explicit "I don't want to stay in touch" (not a hidden consent step): takes back a yes given here.
     consentDeclined: event.data.consentAsked === true && event.data.consentGiven !== true,
+    // The words the guest said yes or no to, as hashed on the guest record (task #204 item 5).
+    consentTextHash: typeof event.data.consentTextHash === 'string' ? event.data.consentTextHash : null,
     emailVerified: Boolean(guest.emailVerified || g.emailVerified),
     // Only this request's own check: the guest doc's flag isn't tied to a number,
     // and a reconnect can change the number under it. A contact keeps a flag it
