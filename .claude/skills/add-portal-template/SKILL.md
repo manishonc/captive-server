@@ -89,6 +89,11 @@ Footer links:  privacyLink, termsLink
 Modal:         ppModal, ppTitle, ppContent
 ```
 
+config.js inserts the Terms / Privacy Policy notice (`#hfConsentNotice`) right after
+`#btnNext`. Do not bake it into the template. It takes the colour of
+`.section-heading` (softened), so give the heading a solid colour that reads on
+the template's background.
+
 ### Required CSS classes (queried by config.js)
 
 ```
@@ -164,18 +169,16 @@ The consent text and buttons are standardised — do not change them across temp
 
 ```html
 <div id="step2" class="step hidden">
-  <h2 class="consent-heading">We care about your privacy</h2>
-  <p class="consent-sub">Stay in touch with us and find out more about the best offers</p>
+  <h2 class="consent-heading">Stay in touch?</h2>
+  <p class="consent-sub">Get news and offers from this venue. Your WiFi works either way.</p>
   <div class="consent-box">
-    <p>I consent to the collection and use of my personal data, provided via WiFi portal
-    registration, by this venue for marketing purposes...</p>
-    <p>I also consent to receiving marketing communications from this venue via email or other
-    electronic means...</p>
+    <p>I'd like to receive news and offers from this venue by email, SMS or WhatsApp, using the contact details I entered.</p>
+    <p>I can stop at any time with the unsubscribe link in any email, or by replying STOP to an SMS or WhatsApp message.</p>
   </div>
   <p class="error-msg" id="step2Error"></p>
-  <button class="btn-primary" id="btnAccept" onclick="submitConsent(true)">Accept</button>
+  <button class="btn-primary" id="btnAccept" onclick="submitConsent(true)">Yes, keep me posted</button>
   <button class="btn-text" id="btnDecline" onclick="submitConsent(false)">
-    I don't want to stay in touch.
+    No thanks, just connect
   </button>
   <!-- hidden Aruba form goes here -->
 </div>

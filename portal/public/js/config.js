@@ -45,15 +45,32 @@ var LOGIN_DEFAULTS_EN = {
 
 // Must stay byte-identical to the copy baked into the templates' .consent-box
 // so default-config venues don't flash mismatched text when JS re-applies it.
+// The consent step asks about MARKETING ONLY. Wi-Fi access never depends on it:
+// the Terms and Privacy Policy are covered by the notice under the login button
+// (applyConsentNotice), which shows whether or not the venue uses this step.
+// DRAFT wording (30 Nov 2026), pending legal review by Nitin.
 var CONSENT_DEFAULTS_EN = {
-  heading: 'We care about your privacy',
-  subheading: 'Stay in touch with us and find out more about the best offers',
+  heading: 'Stay in touch?',
+  subheading: 'Get news and offers from this venue. Your WiFi works either way.',
   bodyParagraphs: [
-    'I consent to the collection and use of my personal data, provided via WiFi portal registration, by this venue for marketing purposes. I understand that I may withdraw my consent at any time, and that this will not affect the legality of any processing carried out prior to my withdrawal.',
-    'I also consent to receiving marketing communications from this venue via email or other electronic means. I understand that I can unsubscribe at any time using the method provided in each communication.',
+    "I'd like to receive news and offers from this venue by email, SMS or WhatsApp, using the contact details I entered.",
+    'I can stop at any time with the unsubscribe link in any email, or by replying STOP to an SMS or WhatsApp message.',
   ],
-  acceptButtonText: 'Accept',
-  declineButtonText: "I don't want to stay in touch.",
+  acceptButtonText: 'Yes, keep me posted',
+  declineButtonText: 'No thanks, just connect',
+};
+
+// The line under the login button. {0} = Terms of Service link, {1} = Privacy
+// Policy link. Not venue-editable: it is the platform's notice for Wi-Fi access.
+// Kept here as well as in i18n.js so a failed i18n.js load still shows it.
+// DRAFT wording (30 Nov 2026), pending legal review by Nitin. English only until
+// then: other languages fall back to these.
+var CONSENT_NOTICE_EN = {
+  both: 'By continuing you accept the {0}. The {1} explains how your details are used for WiFi access.',
+  termsOnly: 'By continuing you accept the {0}.',
+  privacyOnly: 'The {1} explains how your details are used for WiFi access.',
+  terms: 'Terms of Service',
+  privacy: 'Privacy Policy',
 };
 
 // Live, language-resolved bindings. Start as the English source objects and are
@@ -523,6 +540,9 @@ function applyPortalConfig(cfg) {
   if (pl) pl.style.display = (cfg.showPrivacyPolicy === false) ? 'none' : '';
   var tl = document.getElementById('termsLink');
   if (tl) tl.style.display = (cfg.showTermsOfService === false) ? 'none' : '';
+
+  // After the footer toggles: the notice follows the same two switches.
+  applyConsentNotice(cfg);
 }
 
 // Show/hide/relabel the built-in splash fields, set the Continue button text,
@@ -726,6 +746,82 @@ function applyConsentPage(cfg) {
   if (accept && !accept.disabled) accept.textContent = cp.acceptButtonText;
   var decline = document.getElementById('btnDecline');
   if (decline) decline.textContent = cp.declineButtonText;
+}
+
+// ── Notice under the login button (Terms + Privacy Policy) ─────────────────
+// Wi-Fi access rests on the Terms and the Privacy Policy, not on the marketing
+// yes, so they get their own line on step 1: it shows even when the venue skips
+// the consent step. A document whose footer link the venue switched off leaves
+// the line too, so the guest is never pointed at something they cannot open.
+function noticeString(key) {
+  var fallback = CONSENT_NOTICE_EN[key];
+  if (!window.HF_I18N) return fallback;
+  var value = window.HF_I18N.t('consent.notice.' + key);
+  return (typeof value === 'string' && value && value !== 'consent.notice.' + key) ? value : fallback;
+}
+
+// { terms, privacy, text, parts } — `text` is the plain sentence the guest
+// read (the ConsentRecord stores it), `parts` the same sentence split around the
+// two links for rendering. Empty text when both documents are switched off.
+function consentNotice(cfg) {
+  cfg = cfg || {};
+  var terms = cfg.showTermsOfService !== false;
+  var privacy = cfg.showPrivacyPolicy !== false;
+  var template = terms && privacy ? noticeString('both')
+    : terms ? noticeString('termsOnly')
+    : privacy ? noticeString('privacyOnly')
+    : '';
+  var labels = { '{0}': noticeString('terms'), '{1}': noticeString('privacy') };
+  var parts = template ? template.split(/(\{0\}|\{1\})/).filter(function (s) { return s !== ''; }) : [];
+  var text = parts.map(function (s) { return labels[s] || s; }).join('');
+  return {
+    terms: terms && template.indexOf('{0}') !== -1,
+    privacy: privacy && template.indexOf('{1}') !== -1,
+    text: text,
+    parts: parts.map(function (s) {
+      if (s === '{0}') return { link: 'terms', label: labels[s] };
+      if (s === '{1}') return { link: 'privacy', label: labels[s] };
+      return { text: s };
+    }),
+  };
+}
+
+// Rebuilt on every apply (live preview toggles the footer links both ways).
+// Colour: the template's own heading colour, softened. Every template gives
+// .section-heading a solid colour that reads on its background, while many
+// leave the page's text colour at the browser's black (unreadable on dark
+// templates). Links are underlined rather than coloured for the same reason.
+function applyConsentNotice(cfg) {
+  var existing = document.getElementById('hfConsentNotice');
+  if (existing) existing.parentNode.removeChild(existing);
+  var btn = document.getElementById('btnNext');
+  if (!btn || !btn.parentNode) return;
+  var notice = consentNotice(cfg);
+  if (!notice.text) return;
+
+  var p = document.createElement('p');
+  p.id = 'hfConsentNotice';
+  p.className = 'hf-consent-notice';
+  p.style.cssText = 'font-size:12px;line-height:1.5;text-align:center;margin:12px 0 0;opacity:.75;';
+  var heading = document.querySelector('.section-heading');
+  var headingColor = heading && window.getComputedStyle ? window.getComputedStyle(heading).color : '';
+  if (headingColor && headingColor !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(headingColor)) {
+    p.style.color = headingColor;
+  }
+  notice.parts.forEach(function (part) {
+    if (part.text) { p.appendChild(document.createTextNode(part.text)); return; }
+    var a = document.createElement('a');
+    a.href = '#';
+    a.textContent = part.label;
+    a.setAttribute('data-doc', part.link);
+    a.style.cssText = 'color:inherit;text-decoration:underline;font-weight:600;cursor:pointer;';
+    a.addEventListener('click', function (e) {
+      if (typeof openDoc === 'function') openDoc(e, part.link);
+      else e.preventDefault();
+    });
+    p.appendChild(a);
+  });
+  btn.parentNode.insertBefore(p, btn.nextSibling);
 }
 
 // Shared checkbox/text field builder used by the splash form and the connected

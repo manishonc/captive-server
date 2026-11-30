@@ -26,6 +26,11 @@ export interface CreateUserRequestBody {
    *  absent when the venue hides the step (or from an older portal build). Only Adaptive reads it,
    *  so an explicit no can take back an earlier yes; it is never stored on the guest record. */
   consentAsked?: boolean;
+  /** The Terms / Privacy Policy notice under the login button was on screen when the guest tapped
+   *  it (task #204 item 4). Then privacyPolicyConsent / termsConsent carry that notice as `text`.
+   *  False when the venue switched both document links off; absent from older portal builds.
+   *  Not stored yet: item 5 (proof of consent) records it as `asked` on those two records. */
+  noticeShown?: boolean;
   /** Raw {fieldId: value} answers for loginPage.customFields — validated server-side. */
   splashResponses?: Record<string, unknown>;
   /** Splash-screen language the guest chose ('en'|'de'|'it'|'fr'). Absent when
@@ -314,6 +319,11 @@ export interface UnifiAuthorizeRequestBody {
    *  absent when the venue hides the step (or from an older portal build). Only Adaptive reads it,
    *  so an explicit no can take back an earlier yes; it is never stored on the guest record. */
   consentAsked?: boolean;
+  /** The Terms / Privacy Policy notice under the login button was on screen when the guest tapped
+   *  it (task #204 item 4). Then privacyPolicyConsent / termsConsent carry that notice as `text`.
+   *  False when the venue switched both document links off; absent from older portal builds.
+   *  Not stored yet: item 5 (proof of consent) records it as `asked` on those two records. */
+  noticeShown?: boolean;
   /** Raw {fieldId: value} answers for loginPage.customFields — validated server-side. */
   splashResponses?: Record<string, unknown>;
   /** Splash-screen language the guest chose ('en'|'de'|'it'|'fr'). Absent when

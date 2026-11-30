@@ -49,13 +49,22 @@
       'friend.today': 'Today: {0}',
       'friend.showStaff': 'Show this screen to the staff when you order.',
       'friend.goOnline': 'Go online',
-      'consent.heading': 'We care about your privacy',
-      'consent.subheading': 'Stay in touch with us and find out more about the best offers',
       // LEGAL COPY — see the note above the `de` block before touching these.
-      'consent.bodyParagraph.0': 'I consent to the collection and use of my personal data, provided via WiFi portal registration, by this venue for marketing purposes. I understand that I may withdraw my consent at any time, and that this will not affect the legality of any processing carried out prior to my withdrawal.',
-      'consent.bodyParagraph.1': 'I also consent to receiving marketing communications from this venue via email or other electronic means. I understand that I can unsubscribe at any time using the method provided in each communication.',
-      'consent.acceptButtonText': 'Accept',
-      'consent.declineButtonText': "I don't want to stay in touch.",
+      // DRAFT wording (30 Nov 2026), pending legal review by Nitin. The consent
+      // step is about marketing only; Wi-Fi access rests on the notice below.
+      'consent.heading': 'Stay in touch?',
+      'consent.subheading': 'Get news and offers from this venue. Your WiFi works either way.',
+      'consent.bodyParagraph.0': "I'd like to receive news and offers from this venue by email, SMS or WhatsApp, using the contact details I entered.",
+      'consent.bodyParagraph.1': 'I can stop at any time with the unsubscribe link in any email, or by replying STOP to an SMS or WhatsApp message.',
+      'consent.acceptButtonText': 'Yes, keep me posted',
+      'consent.declineButtonText': 'No thanks, just connect',
+      // The line under the login button: {0} = Terms of Service link, {1} =
+      // Privacy Policy link. Mirrors CONSENT_NOTICE_EN in config.js.
+      'consent.notice.both': 'By continuing you accept the {0}. The {1} explains how your details are used for WiFi access.',
+      'consent.notice.termsOnly': 'By continuing you accept the {0}.',
+      'consent.notice.privacyOnly': 'The {1} explains how your details are used for WiFi access.',
+      'consent.notice.terms': 'Terms of Service',
+      'consent.notice.privacy': 'Privacy Policy',
       'verify.heading': 'Verify your details',
       'verify.subheading': "We'll send you a code to confirm it's you.",
       'verify.codeInputLabel': 'Verification code',
@@ -142,13 +151,16 @@
       'grant.connecting': 'Connecting you to the internet…',
     },
 
-    // ⚠ LEGAL-REVIEW GATE — the `consent.bodyParagraph.*` entries in the de/it/fr
-    // blocks below are provisional translations of HeidiFi's own default consent
-    // boilerplate. They are the fallback a venue gets when it has authored no
-    // consent text of its own, and the text they render is persisted verbatim
-    // into every guest's ConsentRecord. They must be reviewed by counsel before a
-    // venue enables the corresponding language in production. A venue that
-    // authors its own consent copy never reaches these.
+    // ⚠ LEGAL-REVIEW GATE — the consent step and the notice under the login
+    // button (`consent.*`) have NO de/it/fr entries on purpose. The English
+    // default was rewritten on 30 Nov 2026 (marketing-only consent step, separate
+    // Terms / Privacy notice) and is still a draft for legal review, so the old
+    // provisional translations were removed rather than left describing the old
+    // bundled consent. Until reviewed translations are added here, every language
+    // falls back to the English `consent.*` entries. The text they render is
+    // persisted verbatim into every guest's ConsentRecord, so translations must
+    // be reviewed by counsel before they are added. A venue that authors its own
+    // consent copy (or a translation overlay of it) never reaches these.
     //
     // This is also why the CMS offers no "Translate from default" button for
     // consent paragraphs or legal documents: machine translation of text that
@@ -175,12 +187,6 @@
       'friend.today': 'Heute: {0}',
       'friend.showStaff': 'Zeigen Sie diesen Bildschirm beim Bestellen dem Personal.',
       'friend.goOnline': 'Jetzt online gehen',
-      'consent.heading': 'Ihre Privatsphäre ist uns wichtig',
-      'consent.subheading': 'Bleiben Sie mit uns in Kontakt und erfahren Sie mehr über die besten Angebote',
-      'consent.bodyParagraph.0': 'Ich willige ein, dass dieser Betrieb meine bei der WLAN-Portal-Registrierung angegebenen personenbezogenen Daten zu Marketingzwecken erhebt und verwendet. Mir ist bekannt, dass ich meine Einwilligung jederzeit widerrufen kann und dass die Rechtmässigkeit der bis zum Widerruf erfolgten Verarbeitung davon unberührt bleibt.',
-      'consent.bodyParagraph.1': 'Ich willige ausserdem ein, Marketingmitteilungen dieses Betriebs per E-Mail oder auf anderem elektronischem Weg zu erhalten. Mir ist bekannt, dass ich mich jederzeit über den in jeder Mitteilung angegebenen Weg abmelden kann.',
-      'consent.acceptButtonText': 'Akzeptieren',
-      'consent.declineButtonText': 'Ich möchte nicht in Kontakt bleiben.',
       'verify.heading': 'Daten bestätigen',
       'verify.subheading': 'Wir senden Ihnen einen Code, um Ihre Identität zu bestätigen.',
       'verify.codeInputLabel': 'Bestätigungscode',
@@ -280,12 +286,6 @@
       'friend.today': 'Oggi: {0}',
       'friend.showStaff': 'Mostra questa schermata al personale quando ordini.',
       'friend.goOnline': 'Vai online',
-      'consent.heading': 'Teniamo alla tua privacy',
-      'consent.subheading': 'Resta in contatto con noi e scopri le offerte migliori',
-      'consent.bodyParagraph.0': 'Acconsento alla raccolta e all’utilizzo dei miei dati personali, forniti tramite la registrazione al portale WiFi, da parte di questa struttura per finalità di marketing. Sono consapevole di poter revocare il consenso in qualsiasi momento e che ciò non pregiudica la liceità del trattamento effettuato prima della revoca.',
-      'consent.bodyParagraph.1': 'Acconsento inoltre a ricevere comunicazioni di marketing da questa struttura via email o con altri mezzi elettronici. Sono consapevole di potermi cancellare in qualsiasi momento utilizzando la modalità indicata in ogni comunicazione.',
-      'consent.acceptButtonText': 'Accetta',
-      'consent.declineButtonText': 'Non desidero restare in contatto.',
       'verify.heading': 'Verifica i tuoi dati',
       'verify.subheading': 'Ti invieremo un codice per confermare la tua identità.',
       'verify.codeInputLabel': 'Codice di verifica',
@@ -385,12 +385,6 @@
       'friend.today': "Aujourd'hui : {0}",
       'friend.showStaff': 'Montrez cet écran au personnel lors de votre commande.',
       'friend.goOnline': 'Se connecter',
-      'consent.heading': 'Nous respectons votre vie privée',
-      'consent.subheading': 'Restez en contact avec nous et découvrez nos meilleures offres',
-      'consent.bodyParagraph.0': 'Je consens à la collecte et à l’utilisation de mes données personnelles, fournies lors de l’inscription au portail WiFi, par cet établissement à des fins de marketing. Je comprends que je peux retirer mon consentement à tout moment et que cela n’affecte pas la licéité du traitement effectué avant mon retrait.',
-      'consent.bodyParagraph.1': 'Je consens également à recevoir des communications marketing de cet établissement par e-mail ou par d’autres moyens électroniques. Je comprends que je peux me désinscrire à tout moment via la méthode indiquée dans chaque communication.',
-      'consent.acceptButtonText': 'Accepter',
-      'consent.declineButtonText': 'Je ne souhaite pas rester en contact.',
       'verify.heading': 'Vérifiez vos coordonnées',
       'verify.subheading': 'Nous vous enverrons un code pour confirmer votre identité.',
       'verify.codeInputLabel': 'Code de vérification',

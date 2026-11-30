@@ -340,9 +340,13 @@ console.log('\nCatalog');
       return new Set(Array.from(block.matchAll(/^ {6}'([^']+)':/gm), (m) => m[1]));
     };
     const en = keysFor('en');
+    // The consent step and the notice under the login button are English only on
+    // purpose until counsel reviews their translations (LEGAL-REVIEW GATE in
+    // i18n.js). Every other key must exist in every language.
+    const pendingLegalReview = (k) => k.startsWith('consent.');
     ['de', 'it', 'fr'].forEach((code) => {
       const other = keysFor(code);
-      const missing = [...en].filter((k) => !other.has(k));
+      const missing = [...en].filter((k) => !other.has(k) && !pendingLegalReview(k));
       const extra = [...other].filter((k) => !en.has(k));
       if (missing.length) throw new Error(`${code} is missing: ${missing.join(', ')}`);
       if (extra.length) throw new Error(`${code} has keys English does not: ${extra.join(', ')}`);

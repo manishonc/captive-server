@@ -140,9 +140,10 @@ function showErr(el, msg) {
 });
 
 // ── 4. Consent text ────────────────────────────────────────────────────────
-// The ConsentRecord must store the exact copy the guest saw — tenants can
-// customize it via consentPage.bodyParagraphs (normalizeConsentPage falls back
-// to the platform default when unset).
+// The marketing ConsentRecord must store the exact copy the guest saw — tenants
+// can customize it via consentPage.bodyParagraphs (normalizeConsentPage falls
+// back to the platform default when unset). The Terms / Privacy records store
+// the notice under the login button instead (consentNotice in config.js).
 function getConsentText() {
   return normalizeConsentPage(CONFIG).bodyParagraphs.join('\n\n');
 }
@@ -218,16 +219,28 @@ async function submitConsent(marketing) {
 
   var now = new Date().toISOString();
   var ver = '1.0';
-  var consentText = getConsentText();
-
-  var privacyPolicyConsent = { given: true,    timestamp: now, version: ver, text: consentText };
-  var termsConsent         = { given: true,    timestamp: now, version: ver, text: consentText };
-  var marketingConsent     = { given: marketing, timestamp: now, version: ver, text: consentText };
   // Did the guest see the consent step and tap Accept or "I don't want to stay in touch"?
   // Not when the venue hides the step: that "no" is ours, so Adaptive must not read it as
   // the guest taking back an earlier yes. Sent beside marketingConsent, never stored in it.
   var consentStep  = document.getElementById('step2');
   var consentAsked = !!consentStep && !consentStep.classList.contains('hidden');
+
+  // Each record keeps only the words its own answer refers to.
+  // Terms + Privacy Policy: the notice under the login button, which the guest
+  // passed by tapping it. A document the venue switched off is not part of the
+  // notice, so its record says not given. Wi-Fi access never depends on the
+  // marketing answer.
+  var notice = consentNotice(CONFIG);
+  var noticeShown = !!notice.text && !!document.getElementById('hfConsentNotice');
+  var privacyPolicyConsent = (noticeShown && notice.privacy)
+    ? { given: true, timestamp: now, version: ver, text: notice.text }
+    : { given: false, timestamp: now, version: ver };
+  var termsConsent = (noticeShown && notice.terms)
+    ? { given: true, timestamp: now, version: ver, text: notice.text }
+    : { given: false, timestamp: now, version: ver };
+  // Marketing: the consent-step words, and only when the guest actually saw them.
+  var marketingConsent = { given: marketing, timestamp: now, version: ver };
+  if (consentAsked) marketingConsent.text = getConsentText();
 
   // GDPR audit cookie — 1 year
   document.cookie = 'gdpr_consent=' + encodeURIComponent(JSON.stringify({
@@ -249,6 +262,7 @@ async function submitConsent(marketing) {
     termsConsent: termsConsent,
     marketingConsent: marketingConsent,
     consentAsked: consentAsked,
+    noticeShown: noticeShown,
   };
 
   // Verification sits AFTER consent, so a code is never sent to someone who then
@@ -740,6 +754,9 @@ async function completeSubmission(verificationToken) {
   var termsConsent = p.termsConsent;
   var marketingConsent = p.marketingConsent;
   var consentAsked = p.consentAsked === true;
+  // The Terms / Privacy notice under the login button was on screen when the guest
+  // tapped it. Sent beside the records, like consentAsked, so the server can store it.
+  var noticeShown = p.noticeShown === true;
 
   try {
     var res = await fetch('/api/create-user', {
@@ -757,6 +774,7 @@ async function completeSubmission(verificationToken) {
         termsConsent,
         marketingConsent,
         consentAsked,
+        noticeShown,
         splashResponses,
         birthdayMonth,
         friendCode,
@@ -787,6 +805,7 @@ async function completeSubmission(verificationToken) {
           termsConsent,
           marketingConsent,
           consentAsked,
+          noticeShown,
           splashResponses,
           birthdayMonth,
           friendCode,
