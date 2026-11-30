@@ -167,6 +167,8 @@ export interface WalletSnapshot {
   /** Each key's OWN unreserved credits — NOT own+shared, which would count the
    *  shared pool once per channel. */
   channelSpendable: Record<string, number>;
+  /** The wallet's raw `autoRefill` map (owned and written by the CMS); read-only here. */
+  autoRefill: unknown;
 }
 
 interface WalletState {
@@ -219,6 +221,7 @@ function toSnapshot(w: WalletState): WalletSnapshot {
     suspended: w.suspended,
     channelBalances: w.channelBalances,
     channelSpendable,
+    autoRefill: w.autoRefill ?? null,
   };
 }
 
