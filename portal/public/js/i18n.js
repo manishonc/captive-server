@@ -50,8 +50,8 @@
       'friend.showStaff': 'Show this screen to the staff when you order.',
       'friend.goOnline': 'Go online',
       // LEGAL COPY — see the note above the `de` block before touching these.
-      // DRAFT wording (30 Nov 2026), pending legal review by Nitin. The consent
-      // step is about marketing only; Wi-Fi access rests on the notice below.
+      // Final wording since 30 Nov 2026 (Manish: no separate legal review). The
+      // consent step is about marketing only; Wi-Fi access rests on the notice below.
       'consent.heading': 'Stay in touch?',
       'consent.subheading': 'Get news and offers from this venue. Your WiFi works either way.',
       'consent.bodyParagraph.0': "I'd like to receive news and offers from this venue by email, SMS or WhatsApp, using the contact details I entered.",
@@ -151,21 +151,21 @@
       'grant.connecting': 'Connecting you to the internet…',
     },
 
-    // ⚠ LEGAL-REVIEW GATE — the consent step and the notice under the login
-    // button (`consent.*`) have NO de/it/fr entries on purpose. The English
-    // default was rewritten on 30 Nov 2026 (marketing-only consent step, separate
-    // Terms / Privacy notice) and is still a draft for legal review, so the old
-    // provisional translations were removed rather than left describing the old
-    // bundled consent. Until reviewed translations are added here, every language
-    // falls back to the English `consent.*` entries. The text they render is
-    // persisted verbatim into every guest's ConsentRecord, so translations must
-    // be reviewed by counsel before they are added. A venue that authors its own
-    // consent copy (or a translation overlay of it) never reaches these.
+    // ⚠ CONSENT COPY (`consent.*`) — the consent step and the notice under the
+    // login button. The English default was rewritten on 30 Nov 2026
+    // (marketing-only consent step, separate Terms / Privacy notice). The de/it/fr
+    // entries were added the same day on Manish's word, without a separate legal
+    // review. The text they render is persisted verbatim into every guest's
+    // ConsentRecord, so change them only on purpose: keep the meaning the same in
+    // every language, keep the notice's {0} (Terms) and {1} (Privacy Policy) link
+    // placeholders, and keep the link words equal to doc.terms / doc.privacy.
+    // A venue that authors its own consent copy (or a translation overlay of it)
+    // never reaches these.
     //
-    // This is also why the CMS offers no "Translate from default" button for
-    // consent paragraphs or legal documents: machine translation of text that
-    // becomes a legal record is out of bounds. See SPLASH_RULES in
-    // mcp/src/mcp/splashInterview.ts.
+    // The CMS still offers no "Translate from default" button for venue-authored
+    // consent paragraphs or legal documents, and the MCP never writes them (see
+    // SPLASH_RULES in mcp/src/mcp/splashInterview.ts): a venue's own legal text
+    // stays the venue's.
     de: {
       'splash.title': 'Mit WLAN verbinden',
       'splash.subtitle': 'Geben Sie Ihre Daten ein, um online zu gehen',
@@ -187,6 +187,17 @@
       'friend.today': 'Heute: {0}',
       'friend.showStaff': 'Zeigen Sie diesen Bildschirm beim Bestellen dem Personal.',
       'friend.goOnline': 'Jetzt online gehen',
+      'consent.heading': 'In Kontakt bleiben?',
+      'consent.subheading': 'Erhalten Sie Neuigkeiten und Angebote von diesem Betrieb. Ihr WLAN funktioniert so oder so.',
+      'consent.bodyParagraph.0': 'Ich möchte von diesem Betrieb Neuigkeiten und Angebote per E-Mail, SMS oder WhatsApp an die von mir eingegebenen Kontaktdaten erhalten.',
+      'consent.bodyParagraph.1': 'Ich kann mich jederzeit abmelden: über den Abmeldelink in jeder E-Mail oder mit der Antwort STOP auf eine SMS oder WhatsApp-Nachricht.',
+      'consent.acceptButtonText': 'Ja, informieren Sie mich',
+      'consent.declineButtonText': 'Nein danke, nur verbinden',
+      'consent.notice.both': 'Wenn Sie fortfahren, akzeptieren Sie die {0}. In der {1} steht, wie Ihre Angaben für den WLAN-Zugang verwendet werden.',
+      'consent.notice.termsOnly': 'Wenn Sie fortfahren, akzeptieren Sie die {0}.',
+      'consent.notice.privacyOnly': 'In der {1} steht, wie Ihre Angaben für den WLAN-Zugang verwendet werden.',
+      'consent.notice.terms': 'Nutzungsbedingungen',
+      'consent.notice.privacy': 'Datenschutzerklärung',
       'verify.heading': 'Daten bestätigen',
       'verify.subheading': 'Wir senden Ihnen einen Code, um Ihre Identität zu bestätigen.',
       'verify.codeInputLabel': 'Bestätigungscode',
@@ -286,6 +297,17 @@
       'friend.today': 'Oggi: {0}',
       'friend.showStaff': 'Mostra questa schermata al personale quando ordini.',
       'friend.goOnline': 'Vai online',
+      'consent.heading': 'Restiamo in contatto?',
+      'consent.subheading': 'Ricevi novità e offerte da questo esercizio. Il WiFi funziona comunque.',
+      'consent.bodyParagraph.0': 'Desidero ricevere novità e offerte da questo esercizio via email, SMS o WhatsApp, ai recapiti che ho inserito.',
+      'consent.bodyParagraph.1': 'Posso smettere in qualsiasi momento con il link per annullare l’iscrizione presente in ogni email, oppure rispondendo STOP a un SMS o a un messaggio WhatsApp.',
+      'consent.acceptButtonText': 'Sì, mi interessa',
+      'consent.declineButtonText': 'No grazie, voglio solo connettermi',
+      'consent.notice.both': 'Continuando accetti i {0}. L’{1} spiega come vengono usati i tuoi dati per l’accesso al WiFi.',
+      'consent.notice.termsOnly': 'Continuando accetti i {0}.',
+      'consent.notice.privacyOnly': 'L’{1} spiega come vengono usati i tuoi dati per l’accesso al WiFi.',
+      'consent.notice.terms': 'Termini di servizio',
+      'consent.notice.privacy': 'Informativa sulla privacy',
       'verify.heading': 'Verifica i tuoi dati',
       'verify.subheading': 'Ti invieremo un codice per confermare la tua identità.',
       'verify.codeInputLabel': 'Codice di verifica',
@@ -385,6 +407,17 @@
       'friend.today': "Aujourd'hui : {0}",
       'friend.showStaff': 'Montrez cet écran au personnel lors de votre commande.',
       'friend.goOnline': 'Se connecter',
+      'consent.heading': 'Rester en contact ?',
+      'consent.subheading': 'Recevez des nouvelles et des offres de cet établissement. Votre WiFi fonctionne dans tous les cas.',
+      'consent.bodyParagraph.0': 'Je souhaite recevoir des nouvelles et des offres de cet établissement par e-mail, SMS ou WhatsApp, aux coordonnées que j’ai saisies.',
+      'consent.bodyParagraph.1': 'Je peux arrêter à tout moment avec le lien de désinscription présent dans chaque e-mail, ou en répondant STOP à un SMS ou à un message WhatsApp.',
+      'consent.acceptButtonText': 'Oui, ça m’intéresse',
+      'consent.declineButtonText': 'Non merci, juste me connecter',
+      'consent.notice.both': 'En continuant, vous acceptez les {0}. La {1} explique comment vos informations sont utilisées pour l’accès au WiFi.',
+      'consent.notice.termsOnly': 'En continuant, vous acceptez les {0}.',
+      'consent.notice.privacyOnly': 'La {1} explique comment vos informations sont utilisées pour l’accès au WiFi.',
+      'consent.notice.terms': 'Conditions d’utilisation',
+      'consent.notice.privacy': 'Politique de confidentialité',
       'verify.heading': 'Vérifiez vos coordonnées',
       'verify.subheading': 'Nous vous enverrons un code pour confirmer votre identité.',
       'verify.codeInputLabel': 'Code de vérification',
