@@ -27,11 +27,15 @@
  */
 
 import {
+  SMS_OPT_OUT_LINES,
   ensureSmsOptOutSuffix,
+  hasSmsOptOut,
   smsBillingText,
   smsSegments,
   smsSegmentsFor,
+  smsTextLanguage,
 } from '../src/services/smsBilling';
+import { STOP_LINES } from '../src/adaptive/send/compose';
 
 let passed = 0;
 let failed = 0;
@@ -124,7 +128,7 @@ test('a guest language with a variant → the VARIANT plus the suffix', () => {
     content: BASE,
     translations: { de: { content: 'Danke für Ihren Aufenthalt!' } },
   };
-  assertEqual(smsBillingText(msg, 'de'), 'Danke für Ihren Aufenthalt!\nReply STOP to unsubscribe');
+  assertEqual(smsBillingText(msg, 'de'), 'Danke für Ihren Aufenthalt!\nAntworte STOP zum Abmelden');
 });
 
 test('a language the campaign has no variant for falls back to the base body', () => {
@@ -176,7 +180,7 @@ test('the opt-out decision is made on the VARIANT, not on the base body', () => 
     content: 'Hello. Reply STOP to unsubscribe.',
     translations: { de: { content: 'Hallo.' } },
   };
-  assertEqual(smsBillingText(msg, 'de'), 'Hallo.\nReply STOP to unsubscribe');
+  assertEqual(smsBillingText(msg, 'de'), 'Hallo.\nAntworte STOP zum Abmelden');
 
   // And the reverse: a variant that already says it does not get a second one.
   const msg2 = {
@@ -186,21 +190,76 @@ test('the opt-out decision is made on the VARIANT, not on the base body', () => 
   assertEqual(smsBillingText(msg2, 'de'), 'Hallo. Reply STOP to unsubscribe.');
 });
 
-test('KNOWN WART: opt-out detection is English-only, so a German opt-out gets a second English one', () => {
-  // Documenting, not endorsing. `SMS_OPT_OUT_PATTERN` matches "reply stop" or
-  // "stop … unsubscribe/opt-out/cancel" — all English — so a correctly-written
-  // German variant receives the English suffix on top of its own instruction.
-  //
-  // Pre-existing and untouched by the language-pricing fix; pricing is correct
-  // either way because it prices the final text. Worth fixing separately: it is
-  // both a compliance-copy wart and 26 wasted characters on every send.
+test('an opt-out already written in German, French or Italian is recognised', () => {
+  // Was the KNOWN WART: detection was English-only, so a correctly written
+  // German variant got the English line on top of its own instruction.
+  const own = [
+    'Reply STOP to unsubscribe',
+    'Text STOP to opt out',
+    'Antworten Sie STOP zum Abbestellen.',
+    'Antworte STOP zum Abmelden',
+    'Antworte mit STOP, um dich abzumelden.',
+    'Zum Abmelden STOP senden.',
+    'Répondez STOP pour vous désabonner',
+    'Repondez STOP pour vous desabonner',
+    'STOP au 36173',
+    'Pour vous désinscrire, envoyez STOP.',
+    'Rispondi STOP per disiscriverti',
+    'Rispondi con STOP per cancellarti',
+    'Per disiscriverti invia STOP',
+  ];
+  for (const line of own) {
+    assertEqual(ensureSmsOptOutSuffix(`Hallo. ${line}`, 'de'), `Hallo. ${line}`, line);
+    assert(hasSmsOptOut(line), `not recognised: ${line}`);
+  }
+});
+
+test('the word STOP alone is NOT an opt-out — the line is still added', () => {
+  // The dangerous direction: a false match ships an SMS with no opt-out.
+  for (const text of ['STOP by our bar tonight!', 'Bus-Stop vor der Tür', 'Non-stop music all night', 'Faites un stop chez nous']) {
+    assert(!hasSmsOptOut(text), `wrongly recognised: ${text}`);
+    assert(ensureSmsOptOutSuffix(text, 'fr').endsWith('\nRépondez STOP pour vous désabonner'), text);
+  }
+});
+
+test('the added line is in the language of the text being sent', () => {
+  assertEqual(ensureSmsOptOutSuffix('Hello.'), 'Hello.\nReply STOP to unsubscribe');
+  assertEqual(ensureSmsOptOutSuffix('Hello.', 'en'), 'Hello.\nReply STOP to unsubscribe');
+  assertEqual(ensureSmsOptOutSuffix('Hallo.', 'de'), 'Hallo.\nAntworte STOP zum Abmelden');
+  assertEqual(ensureSmsOptOutSuffix('Hallo.', 'de-CH'), 'Hallo.\nAntworte STOP zum Abmelden');
+  assertEqual(ensureSmsOptOutSuffix('Bonjour.', 'fr'), 'Bonjour.\nRépondez STOP pour vous désabonner');
+  assertEqual(ensureSmsOptOutSuffix('Ciao.', 'it'), 'Ciao.\nRispondi STOP per disiscriverti');
+  // Unknown language → English, as before.
+  assertEqual(ensureSmsOptOutSuffix('Hola.', 'es'), 'Hola.\nReply STOP to unsubscribe');
+});
+
+test('a guest gets the line for the copy they actually read', () => {
   const msg = {
-    content: 'Hello',
-    translations: { de: { content: 'Hallo. Antworten Sie STOP zum Abbestellen.' } },
+    content: 'Hello.',
+    translations: { de: { content: 'Hallo.' }, fr: { content: '  ' } },
   };
-  const billed = smsBillingText(msg, 'de');
-  assert(billed.includes('Reply STOP'), 'behaviour changed — update this test and the note in smsBilling.ts');
-  assert(billed.includes('Antworten Sie STOP'), 'the German instruction should still be there');
+  assertEqual(smsTextLanguage(msg, 'de'), 'de');
+  assertEqual(smsBillingText(msg, 'de'), 'Hallo.\nAntworte STOP zum Abmelden');
+  // A blank French variant falls back to the English base, so the line is English too.
+  assertEqual(smsTextLanguage(msg, 'fr'), 'en');
+  assertEqual(smsBillingText(msg, 'fr'), 'Hello.\nReply STOP to unsubscribe');
+  // Italian guest, no Italian variant: English base, English line.
+  assertEqual(smsBillingText(msg, 'it'), 'Hello.\nReply STOP to unsubscribe');
+  assertEqual(smsBillingText(msg, null), 'Hello.\nReply STOP to unsubscribe');
+
+  // A German variant with its own German opt-out gets nothing added.
+  const own = { content: 'Hello', translations: { de: { content: 'Hallo. Antworten Sie STOP zum Abbestellen.' } } };
+  assertEqual(smsBillingText(own, 'de'), 'Hallo. Antworten Sie STOP zum Abbestellen.');
+});
+
+test('every opt-out line keeps the word STOP, stays GSM-7, and matches Adaptive', () => {
+  for (const [lang, line] of Object.entries(SMS_OPT_OUT_LINES)) {
+    assert(/\bSTOP\b/.test(line), `${lang}: no STOP`);
+    assert(hasSmsOptOut(line), `${lang}: own line not recognised`);
+    // GSM-7: one segment holds 160 characters of it.
+    assertEqual(smsSegments(line + 'a'.repeat(160 - line.length)), 1, `${lang}: not GSM-7`);
+    assertEqual(line, STOP_LINES[lang as keyof typeof STOP_LINES], `${lang}: differs from Adaptive`);
+  }
 });
 
 test('a longer translation never costs LESS than the base', () => {

@@ -68,7 +68,7 @@ import {
   resolveVariant,
   UNKNOWN_LANGUAGE,
 } from './guestLanguage';
-import { ensureSmsOptOutSuffix, smsBillingText, smsSegmentsFor } from './smsBilling';
+import { ensureSmsOptOutSuffix, smsBillingText, smsSegmentsFor, smsTextLanguage } from './smsBilling';
 
 const CAMPAIGNS = 'CaptivePortal_Campaigns';
 const CAMPAIGN_SENDS = 'CaptivePortal_CampaignSends';
@@ -553,7 +553,7 @@ async function dispatchOne(
     content = rateSwap.content;
     const trackedSwap = await swapTrackedLinks(content, linkCtx);
     content = trackedSwap.content;
-    content = ensureSmsOptOutSuffix(content);
+    content = ensureSmsOptOutSuffix(content, smsTextLanguage(baseMsg, member.language));
     const id = await scheduleSms(to, content, msg.delayMinutes);
     if (!id) return { ok: false, status: 'failed', reason: 'sms_not_configured' };
     return {
