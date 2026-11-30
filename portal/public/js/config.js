@@ -48,7 +48,8 @@ var LOGIN_DEFAULTS_EN = {
 // The consent step asks about MARKETING ONLY. Wi-Fi access never depends on it:
 // the Terms and Privacy Policy are covered by the notice under the login button
 // (applyConsentNotice), which shows whether or not the venue uses this step.
-// DRAFT wording (30 Nov 2026), pending legal review by Nitin.
+// Final wording since 30 Nov 2026 (Manish: no separate legal review). The
+// de/it/fr defaults live in i18n.js (consent.*).
 var CONSENT_DEFAULTS_EN = {
   heading: 'Stay in touch?',
   subheading: 'Get news and offers from this venue. Your WiFi works either way.',
@@ -63,8 +64,8 @@ var CONSENT_DEFAULTS_EN = {
 // The line under the login button. {0} = Terms of Service link, {1} = Privacy
 // Policy link. Not venue-editable: it is the platform's notice for Wi-Fi access.
 // Kept here as well as in i18n.js so a failed i18n.js load still shows it.
-// DRAFT wording (30 Nov 2026), pending legal review by Nitin. English only until
-// then: other languages fall back to these.
+// Final wording since 30 Nov 2026. Other languages come from i18n.js
+// (consent.notice.*); these are the fallback when i18n.js fails to load.
 var CONSENT_NOTICE_EN = {
   both: 'By continuing you accept the {0}. The {1} explains how your details are used for WiFi access.',
   termsOnly: 'By continuing you accept the {0}.',
@@ -477,6 +478,21 @@ function normalizeLoginPage(cfg) {
   };
 }
 
+// Whitespace-insensitive compare: saved copy may differ in spacing or line breaks.
+function sameConsentText(a, b) {
+  return typeof a === 'string' && typeof b === 'string'
+    && a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
+}
+
+// The CMS saves the whole consent page, so a venue that never edited the step
+// still holds the ENGLISH default word for word. A field equal to that default
+// is treated as not customised: the guest gets the default in their own language
+// (CONSENT_DEFAULTS), and English guests get the very same English words.
+// Words the venue wrote itself, in any language, are kept as they are.
+function ownConsentText(value, englishDefault) {
+  return (typeof value === 'string' && value && !sameConsentText(value, englishDefault)) ? value : '';
+}
+
 function normalizeConsentPage(cfg) {
   cfg = cfg || {};
   var cp = (cfg.consentPage && typeof cfg.consentPage === 'object' && !Array.isArray(cfg.consentPage))
@@ -485,14 +501,18 @@ function normalizeConsentPage(cfg) {
   var paragraphs = Array.isArray(cp.bodyParagraphs)
     ? cp.bodyParagraphs.filter(function (p) { return typeof p === 'string' && p.trim(); })
     : [];
+  var englishParagraphs = CONSENT_DEFAULTS_EN.bodyParagraphs;
+  var paragraphsAreEnglishDefault = paragraphs.length === englishParagraphs.length
+    && paragraphs.every(function (p, i) { return sameConsentText(p, englishParagraphs[i]); });
   return {
-    heading: cp.heading || CONSENT_DEFAULTS.heading,
-    subheading: (cp.subheading === undefined || cp.subheading === null)
+    heading: ownConsentText(cp.heading, CONSENT_DEFAULTS_EN.heading) || CONSENT_DEFAULTS.heading,
+    subheading: (cp.subheading === undefined || cp.subheading === null
+        || sameConsentText(cp.subheading, CONSENT_DEFAULTS_EN.subheading))
       ? CONSENT_DEFAULTS.subheading : cp.subheading,
     // Never fall back to empty — this text becomes the guest's ConsentRecord.
-    bodyParagraphs: paragraphs.length ? paragraphs : CONSENT_DEFAULTS.bodyParagraphs,
-    acceptButtonText: cp.acceptButtonText || CONSENT_DEFAULTS.acceptButtonText,
-    declineButtonText: cp.declineButtonText || CONSENT_DEFAULTS.declineButtonText,
+    bodyParagraphs: (paragraphs.length && !paragraphsAreEnglishDefault) ? paragraphs : CONSENT_DEFAULTS.bodyParagraphs,
+    acceptButtonText: ownConsentText(cp.acceptButtonText, CONSENT_DEFAULTS_EN.acceptButtonText) || CONSENT_DEFAULTS.acceptButtonText,
+    declineButtonText: ownConsentText(cp.declineButtonText, CONSENT_DEFAULTS_EN.declineButtonText) || CONSENT_DEFAULTS.declineButtonText,
   };
 }
 
