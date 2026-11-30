@@ -39,7 +39,12 @@
  * shows up on the admin dashboard rather than hiding in the estimate.
  */
 
-import { resolveVariant } from './guestLanguage';
+import {
+  DEFAULT_LANGUAGE,
+  normalizeLanguage,
+  resolveVariant,
+  type SupportedLanguage,
+} from './guestLanguage';
 
 // GSM 03.38 basic character set + extension characters (which count double).
 const GSM7_BASIC =
@@ -72,24 +77,70 @@ export function smsSegments(content: string): number {
 }
 
 // CTIA compliance: every marketing SMS must carry opt-out instructions. The
-// suffix is appended unless the author already wrote their own (keep this
-// regex in sync with the CMS MessageBuilder preview).
+// line is appended unless the author already wrote their own (keep the lines
+// and patterns in sync with the CMS MessageBuilder preview,
+// cms/app/components/captive-tenant/campaigns/preview/sms-opt-out.ts).
 //
-// KNOWN WART: the pattern is English-only. A German variant ending "Antworten
-// Sie STOP zum Abbestellen." is not recognised, so it receives the English
-// suffix on top of its own instruction — two opt-outs, one in the wrong
-// language, and 26 wasted characters that can tip a message into a second
-// segment. Pre-existing; pricing is correct either way because we price the
-// final text. Fixing it means translating both the suffix and the pattern per
-// language, which is a compliance change, not a billing one.
-// Pinned by tests/smsBilling.test.ts ("KNOWN WART").
-const SMS_OPT_OUT_SUFFIX = '\nReply STOP to unsubscribe';
-const SMS_OPT_OUT_PATTERN = /\breply\s+stop\b|\bstop\b.{0,20}(unsubscribe|opt.?out|cancel)/i;
+// The line is in the language of the text being sent, and an opt-out the
+// author wrote in English, German, French or Italian is recognised, so a German
+// SMS never gets a second, English instruction on top of its own.
+//
+// Same wording as Adaptive's STOP_LINES (adaptive/send/compose.ts). Every line
+// keeps the literal word STOP, which is what Twilio and services/optOut.ts
+// listen for, and stays GSM-7 (é is in the basic set), so it never changes the
+// encoding.
+export const SMS_OPT_OUT_LINES: Record<SupportedLanguage, string> = {
+  en: 'Reply STOP to unsubscribe',
+  de: 'Antworte STOP zum Abmelden',
+  fr: 'Répondez STOP pour vous désabonner',
+  it: 'Rispondi STOP per disiscriverti',
+};
 
-export function ensureSmsOptOutSuffix(content: string): string {
+// An opt-out the author already wrote, in any supported language. Each pattern
+// needs the word STOP next to a reply verb or an unsubscribe word, so a plain
+// "STOP by our bar" does not count and still gets the line. Erring the other
+// way would ship an SMS with no opt-out at all.
+export const SMS_OPT_OUT_PATTERNS: readonly RegExp[] = [
+  // en: "Reply STOP …", "STOP to unsubscribe / opt out / cancel"
+  /\breply\s+stop\b|\bstop\b.{0,20}(unsubscribe|opt.?out|cancel)/i,
+  // de: "Antworte(n Sie) (mit) STOP …", "STOP zum Abmelden / Abbestellen / Austragen",
+  //     "Zum Abmelden STOP senden"
+  /\bantworte[nt]?\s+(sie\s+)?(mit\s+)?stop\b|\bstop\b.{0,30}(abmeld|abbestell|austrag)|(abmeld|abbestell|austrag)\w*.{0,30}\bstop\b/i,
+  // fr: "Répondez (par) STOP …", "STOP pour vous désabonner / désinscrire", "STOP au 36…"
+  /\br[ée]pond(ez|s)?\s+(par\s+)?stop\b|\bstop\b.{0,30}(d[ée]sabonn|d[ée]sinscri)|(d[ée]sabonn|d[ée]sinscri)\S*.{0,30}\bstop\b|\bstop\s+(sms\s+)?au\s+\d/i,
+  // it: "Rispondi (con) STOP …", "STOP per disiscriverti / cancellarti"
+  /\brispond(i|ete)\s+(con\s+)?stop\b|\bstop\b.{0,30}(disiscri|cancellar)|(disiscri|cancellar)\w*.{0,30}\bstop\b/i,
+];
+
+/** Does this SMS already carry opt-out instructions, in any supported language? */
+export function hasSmsOptOut(content: string): boolean {
+  const text = String(content ?? '');
+  return SMS_OPT_OUT_PATTERNS.some((re) => re.test(text));
+}
+
+/**
+ * The text plus the opt-out line in `language`, unless the text already has
+ * one. An unknown or missing language gets the English line, as before.
+ */
+export function ensureSmsOptOutSuffix(content: string, language?: unknown): string {
   const safe = String(content ?? '');
-  if (SMS_OPT_OUT_PATTERN.test(safe)) return safe;
-  return `${safe}${SMS_OPT_OUT_SUFFIX}`;
+  if (hasSmsOptOut(safe)) return safe;
+  const lang = normalizeLanguage(language) ?? DEFAULT_LANGUAGE;
+  return `${safe}\n${SMS_OPT_OUT_LINES[lang]}`;
+}
+
+/**
+ * The language the guest's SMS is really written in: their language when the
+ * message has a non-empty SMS variant for it, otherwise the base copy's
+ * language (the default). A German guest on an untranslated campaign reads the
+ * base text, so they get the base-language line, not a German line under an
+ * English message.
+ */
+export function smsTextLanguage(msg: BillableMessage, language: unknown): SupportedLanguage {
+  const code = normalizeLanguage(language);
+  if (!code) return DEFAULT_LANGUAGE;
+  const variant = msg?.translations?.[code]?.content;
+  return typeof variant === 'string' && variant.trim() ? code : DEFAULT_LANGUAGE;
 }
 
 /** Minimal shape needed to price a message — a subset of CampaignMessage. */
@@ -100,7 +151,7 @@ export interface BillableMessage {
 
 /**
  * The exact text an SMS is billed on for one guest: their language variant
- * plus the CTIA suffix.
+ * plus the CTIA opt-out line in that variant's language.
  *
  * Every pricing path — estimate, reservation, in-run budget check, settle
  * breakdown and COGS snapshot — must go through this one function, or the
@@ -108,7 +159,7 @@ export interface BillableMessage {
  */
 export function smsBillingText(msg: BillableMessage, language: unknown): string {
   const resolved = resolveVariant(msg, language);
-  return ensureSmsOptOutSuffix(String(resolved.content ?? ''));
+  return ensureSmsOptOutSuffix(String(resolved.content ?? ''), smsTextLanguage(msg, language));
 }
 
 /** Segments one guest's copy of an SMS will consume. */
