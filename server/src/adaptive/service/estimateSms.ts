@@ -18,6 +18,7 @@
 import type { EstimateJourneyInput, EstimatePrices, EstimateResult, EstimateVenueInput } from '../core/estimate';
 import type { JourneyDefinition, Offer, SlotValue } from '../core/schemas';
 import type { Channel, Lang } from '../core/constants';
+import { toMinor } from '../core/money';
 import type { VariantDoc } from '../store/types';
 import { sampleValues } from '../core/render';
 import { smsSegmentCount } from '../core/runtime/smsParts';
@@ -121,7 +122,7 @@ export function withSmsSteps(
   });
   for (const [key, d] of deltaByJourney) perJourney.set(key, Math.max(0, Math.round((perJourney.get(key) ?? 0) + d)));
   const creditsPerMonth = perVenue.reduce((s, v) => s + v.credits, 0);
-  const costPerMonthMinor = prices.creditsPerUnit > 0 ? Math.round((creditsPerMonth / prices.creditsPerUnit) * 100) : 0;
+  const costPerMonthMinor = prices.creditsPerUnit > 0 ? toMinor(creditsPerMonth / prices.creditsPerUnit, prices.currency) : 0;
   return {
     ...result,
     creditsPerMonth,

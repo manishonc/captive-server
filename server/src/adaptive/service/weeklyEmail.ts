@@ -36,6 +36,7 @@ import { getResults } from './results';
 import { getCreditConfig, getWalletSnapshot } from '../../services/credits';
 import { maskedEmail } from '../core/owner/mask';
 import { hashId } from '../core/checksum';
+import { DEFAULT_CURRENCY } from '../core/money';
 import { DAY_MS, HOUR_MS } from '../core/runtime/time';
 import { firestoreScheduler } from '../queue/firestoreQueue';
 import { registerAdapters, type AdapterRegistry } from '../send/adapters';
@@ -153,7 +154,7 @@ export async function weeklyInput(
     venues,
     creditsLeft: wallet ? (wallet.suspended ? 0 : wallet.spendable) : null,
     creditsPerUnit: Object.fromEntries(Object.entries(rate.currencies ?? {}).map(([c, x]) => [c, Number(x?.creditsPerUnit) || 0])),
-    defaultCurrency: rate.defaultCurrency || 'CHF',
+    defaultCurrency: rate.defaultCurrency || DEFAULT_CURRENCY,
     dashboardUrl: ADAPTIVE_TAB_URL,
   };
 }

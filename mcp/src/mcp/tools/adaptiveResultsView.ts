@@ -10,6 +10,7 @@
  */
 
 import { z } from 'zod';
+import { formatMoney as formatAmount } from '../../money';
 
 // ── Inputs ───────────────────────────────────────────────────────────────────
 
@@ -163,8 +164,9 @@ function sumValues(m: unknown): number {
   return Object.values(rec(m)).reduce<number>((s, v) => s + num(v), 0);
 }
 
+/** "CHF 1230.00" / "$1230.00": always the currency's decimals, no grouping (src/money.ts, fixed). */
 export function formatMoney(amountMinor: number, currency: string): string {
-  return `${currency} ${(amountMinor / 100).toFixed(2)}`;
+  return formatAmount(amountMinor, currency, { decimals: 'fixed', grouping: false });
 }
 
 // ── Masking (defensive: the server already masks; this makes sure) ──────────

@@ -19,6 +19,7 @@
  */
 
 import type { NumMap } from './results';
+import { toMinor } from '../money';
 
 export interface Money {
   amountMinor: number;
@@ -208,7 +209,7 @@ export function creditsValue(credits: number, money: FunnelMoney): Money | null 
   const currency = money.averageSpend?.currency ?? money.defaultCurrency;
   const perUnit = money.creditsPerUnit[currency];
   if (!currency || !(perUnit > 0)) return null;
-  return { amountMinor: Math.round((credits / perUnit) * 100), currency };
+  return { amountMinor: toMinor(credits / perUnit, currency), currency };
 }
 
 function revenueOf(converted: number, goal: GoalKind, money: FunnelMoney): Money | null {

@@ -510,7 +510,7 @@ test('errors: 403 is the usual venue sentence; server words are kept short and m
 test('the view module stays pure (no firebase, no ../shared)', () => {
   const src = readFileSync(join(__dirname, '..', 'src', 'mcp', 'tools', 'adaptiveResultsView.ts'), 'utf8');
   const imports = src.match(/^import .* from ['"][^'"]+['"];?$/gm) ?? [];
-  eq(imports.map((l) => l.replace(/.* from ['"]([^'"]+)['"];?$/, '$1')), ['zod'], 'imports');
+  eq(imports.map((l) => l.replace(/.* from ['"]([^'"]+)['"];?$/, '$1')), ['zod', '../../money'], 'imports');
 });
 
 console.log(`\n${passed} passed, ${failed} failed\n`);

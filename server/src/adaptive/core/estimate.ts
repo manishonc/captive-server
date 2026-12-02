@@ -12,6 +12,7 @@
  */
 
 import type { Channel } from './constants';
+import { toMinor } from './money';
 
 export interface EstimateVenueInput {
   venueId: string;
@@ -94,7 +95,7 @@ export function estimateMonthly(
 
   const creditsPerMonth = perVenue.reduce((s, v) => s + v.credits, 0);
   const revenuePerMonthMinor = perVenue.reduce((s, v) => s + v.revenueMinor, 0);
-  const costPerMonthMinor = prices.creditsPerUnit > 0 ? Math.round((creditsPerMonth / prices.creditsPerUnit) * 100) : 0;
+  const costPerMonthMinor = prices.creditsPerUnit > 0 ? toMinor(creditsPerMonth / prices.creditsPerUnit, prices.currency) : 0;
   return {
     creditsPerMonth,
     costPerMonthMinor,

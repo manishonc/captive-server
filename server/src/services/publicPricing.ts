@@ -18,6 +18,8 @@
  * change the shape here, change it in the CMS route too.
  */
 
+import { DEFAULT_CURRENCY } from '../adaptive/core/money';
+
 type Raw = Record<string, unknown>;
 
 export interface PublicPrice {
@@ -70,7 +72,7 @@ export function serializePublicPrice(data: Raw): PublicPrice {
   return {
     label: str(data.label),
     amount: Number(data.amount) || 0,
-    currency: str(data.currency, 'CHF'),
+    currency: str(data.currency, DEFAULT_CURRENCY),
     interval: str(data.interval, 'monthly'),
   };
 }

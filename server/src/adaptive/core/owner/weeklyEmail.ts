@@ -17,6 +17,7 @@
 import type { CaptureNumbers, GoalKind, Heatmap, JourneyFunnel, Money } from './dashboard';
 import { addDaysIso } from './results';
 import { HOUR_MS, localParts, zonedTime } from '../runtime/time';
+import { formatMoney, toMinor } from '../money';
 
 export type WeeklyLang = 'en' | 'de';
 
@@ -198,11 +199,9 @@ export function fmtNum(v: number): string {
     .replace(/,/g, "'");
 }
 
-/** Minor units → "CHF 45" / "CHF 4.50" / "CHF 1'350". */
+/** Minor units → "CHF 45" / "CHF 4.50" / "CHF 1'350" ("$4.50" / "$1,350" for USD): core/money.ts, compact. */
 export function fmtMoney(minor: number, currency: string): string {
-  const major = n0(minor) / 100;
-  if (major > 0 && major < 100) return `${currency} ${major.toFixed(2).replace(/\.00$/, '')}`;
-  return `${currency} ${fmtNum(major)}`;
+  return formatMoney(n0(minor), currency);
 }
 
 function pct(rate: number | null | undefined): string {
@@ -227,7 +226,7 @@ function creditsMoney(credits: number, avg: { currency: string } | null, input: 
   const currency = avg?.currency ?? input.defaultCurrency;
   const perUnit = input.creditsPerUnit[currency];
   if (!currency || !(perUnit > 0)) return null;
-  return { amountMinor: Math.round((credits / perUnit) * 100), currency };
+  return { amountMinor: toMinor(credits / perUnit, currency), currency };
 }
 
 // ── The model (what the email says) ──────────────────────────────────────────

@@ -16,6 +16,7 @@
 import type { Lang, OfferKind } from '../../core/constants';
 import { renderText, type RenderValues } from '../../core/render';
 import { parseBlocksBody } from '../../core/emailBlocks';
+import { DEFAULT_CURRENCY, formatMoney } from '../../core/money';
 import type { Action, EmailModel, FactRow, Feature } from './model';
 import type { DesignBrand } from './brand';
 import { structureFromText } from './fromText';
@@ -70,7 +71,7 @@ function fill(template: string | undefined, values: RenderValues): string {
 }
 
 /**
- * "10%" / "10 %" (German, French) / "CHF 5" / "CHF 4.50"; null for a free item or an upsell (the
+ * "10%" / "10 %" (German, French) / "CHF 5" / "CHF 4.50" / "$4.50" (core/money.ts); null for a free item or an upsell (the
  * label says it). An amount is stored in minor units of its currency (core/schemas.ts `offerSchema`).
  */
 export function offerValue(offer: DesignFacts['offer'], lang: Lang): string | null {
@@ -80,8 +81,7 @@ export function offerValue(offer: DesignFacts['offer'], lang: Lang): string | nu
     return lang === 'de' || lang === 'fr' ? `${n}\u00a0%` : `${n}%`;
   }
   if (offer.kind === 'amount') {
-    const major = offer.value / 100;
-    return `${offer.currency || 'CHF'}\u00a0${Number.isInteger(major) ? String(major) : major.toFixed(2)}`;
+    return formatMoney(offer.value, offer.currency || DEFAULT_CURRENCY, { decimals: 'exact', grouping: false, separator: '\u00a0' });
   }
   return null;
 }
