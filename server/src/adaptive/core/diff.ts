@@ -5,6 +5,10 @@
 
 import { pickLang, type Offer, type PlaybookContent, type SlotValue } from './schemas';
 import { VENUE_TYPE_LABELS } from './constants';
+import { DEFAULT_CURRENCY, formatMoney, type FormatMoneyOptions } from './money';
+
+/** The Compare dialog's amounts: whole, ungrouped, code after ("5 CHF"; "$5" for USD). */
+const COMPARE_MONEY: FormatMoneyOptions = { decimals: 'whole', grouping: false, codeAfter: true };
 
 export interface DiffLine {
   kind: 'added' | 'removed' | 'changed';
@@ -97,7 +101,7 @@ export function diffPlaybookContent(
 
   // Estimate hints (numbers owners see before turning on)
   const hint = (c: PlaybookContent) =>
-    `${Math.round(c.estimateHints.returnRate * 100)}% come back · ${(c.estimateHints.avgSpend.amountMinor / 100).toFixed(0)} ${c.estimateHints.avgSpend.currency} per visit`;
+    `${Math.round(c.estimateHints.returnRate * 100)}% come back · ${formatMoney(c.estimateHints.avgSpend.amountMinor, c.estimateHints.avgSpend.currency, COMPARE_MONEY)} per visit`;
   changed('Estimate assumptions', hint(before), hint(after));
   const touchKeys = new Set([...Object.keys(before.estimateHints.avgTouchesPerGuest), ...Object.keys(after.estimateHints.avgTouchesPerGuest)]);
   for (const key of touchKeys) {
@@ -130,9 +134,9 @@ export function offerText(o: Offer): string {
     o.kind === 'percent'
       ? `${o.value}% off`
       : o.kind === 'amount'
-        ? `${(o.value / 100).toFixed(0)} ${o.currency ?? 'CHF'} off`
+        ? `${formatMoney(o.value, o.currency ?? DEFAULT_CURRENCY, COMPARE_MONEY)} off`
         : o.kind === 'upsell'
-          ? `guest pays ${(o.value / 100).toFixed(0)} ${o.currency ?? 'CHF'}`
+          ? `guest pays ${formatMoney(o.value, o.currency ?? DEFAULT_CURRENCY, COMPARE_MONEY)}`
           : 'free';
   return `“${o.label.en}” · ${value} · ${o.expiryDays} days`;
 }

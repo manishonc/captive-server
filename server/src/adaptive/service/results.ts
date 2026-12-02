@@ -22,6 +22,7 @@ import { getVenues } from '../store/tenantData';
 import { listAdaptiveVenues } from '../store/venueSetups';
 import { loadCatalogue, templateVersion } from './catalogue';
 import { pickLang } from '../core/schemas';
+import { DEFAULT_CURRENCY } from '../core/money';
 import { localDateKey, HOUR_MS } from '../core/runtime/time';
 import { isValidTimeZone } from '../core/runtime/time';
 import { statsDocId } from '../rollups/journeyStats';
@@ -204,11 +205,11 @@ export async function getResults(tenantUserId: string, query: { venueId?: unknow
   const waits = await accountWaits(tenantUserId, wallet);
   // The credit price per currency (cached), for the dashboard's "credits ≈ CHF x".
   let creditsPerUnit: Record<string, number> = {};
-  let defaultCurrency = 'CHF';
+  let defaultCurrency = DEFAULT_CURRENCY;
   if (withDetail) {
     try {
       const rate = await getCreditConfig();
-      defaultCurrency = rate.defaultCurrency || 'CHF';
+      defaultCurrency = rate.defaultCurrency || DEFAULT_CURRENCY;
       creditsPerUnit = Object.fromEntries(Object.entries(rate.currencies ?? {}).map(([c, x]) => [c, Number(x?.creditsPerUnit) || 0]));
     } catch {
       creditsPerUnit = {};

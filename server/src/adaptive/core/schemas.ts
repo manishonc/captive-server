@@ -9,6 +9,7 @@
  */
 
 import { z } from 'zod';
+import { DEFAULT_CURRENCY } from './money';
 import {
   CHANNELS,
   KEY_PATTERN,
@@ -264,7 +265,7 @@ export const estimateHintsSchema = z.object({
   returnRate: z.number().min(0).max(1).default(0),
   avgSpend: z
     .object({ amountMinor: z.number().int().min(0), currency: z.string().length(3) })
-    .default({ amountMinor: 0, currency: 'CHF' }),
+    .default({ amountMinor: 0, currency: DEFAULT_CURRENCY }),
 });
 export type EstimateHints = z.infer<typeof estimateHintsSchema>;
 
@@ -281,7 +282,7 @@ export const playbookContentSchema = z.object({
   estimateHints: estimateHintsSchema.default({
     avgTouchesPerGuest: {},
     returnRate: 0,
-    avgSpend: { amountMinor: 0, currency: 'CHF' },
+    avgSpend: { amountMinor: 0, currency: DEFAULT_CURRENCY },
   }),
 });
 export type PlaybookContent = z.infer<typeof playbookContentSchema>;

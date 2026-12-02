@@ -214,6 +214,7 @@ const BRAIN_MAY_REACH = new Set([
     'adaptive/core/scans/dayparts.ts',
     'adaptive/core/scans/holidays.ts',
     'adaptive/core/schemas.ts',
+    'adaptive/core/money.ts',
     'adaptive/whatsapp/aiDrafts.ts',
     'adaptive/whatsapp/store.ts',
     'adaptive/api/errors.ts',

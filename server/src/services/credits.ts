@@ -18,6 +18,7 @@ import { db } from '../firebase';
 import { triggerAutoRefill } from './autoRefillTrigger';
 import { sendEmail } from './brevo';
 import { smsSegments } from './smsBilling';
+import { DEFAULT_CURRENCY } from '../adaptive/core/money';
 import {
   CREDIT_CHANNELS,
   SHARED_KEY,
@@ -83,8 +84,8 @@ export interface CreditConfig {
 
 /** Seed defaults — keep in sync with cms _lib/credit-config.js. */
 const DEFAULT_CONFIG: CreditConfig = {
-  defaultCurrency: 'CHF',
-  currencies: { CHF: { creditsPerUnit: 100, enabled: true } },
+  defaultCurrency: DEFAULT_CURRENCY,
+  currencies: { [DEFAULT_CURRENCY]: { creditsPerUnit: 100, enabled: true } },
   channelRates: {
     email: { creditsPerMessage: 1 },
     sms: { creditsPerSegment: 15 },

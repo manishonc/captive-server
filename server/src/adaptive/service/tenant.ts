@@ -44,6 +44,7 @@ import {
 } from '../core/validateSetup';
 import { error as issueError, makeReport, type Issue, type ValidationReport } from '../core/issues';
 import { estimateMonthly, type EstimateResult } from '../core/estimate';
+import { DEFAULT_CURRENCY } from '../core/money';
 import { journeySmsParts, withSmsSteps } from './estimateSms';
 import { pricingLinks } from '../send/links';
 import { renderText, sampleValues } from '../core/render';
@@ -269,7 +270,7 @@ export async function estimate(tenantUserId: string, body: unknown): Promise<Est
         ladder: t?.definition.channelLadder ?? (['email'] as Channel[]),
       };
     });
-  const currency = rateCard.defaultCurrency || 'CHF';
+  const currency = rateCard.defaultCurrency || DEFAULT_CURRENCY;
   const result = estimateMonthly(
     [...venues.keys()].map((id) => ({ venueId: id, ...(stats.get(id) ?? { captures30d: 0, optedIn30d: 0, withPhone: 0, emailOnly: 0 }) })),
     journeyInputs,
