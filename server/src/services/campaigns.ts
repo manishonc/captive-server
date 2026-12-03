@@ -56,6 +56,7 @@ import {
   allocateReservation,
   availableTotal,
   spendableForChannel,
+  tenantCreditCurrency,
   type ChannelShortfall,
   type CreditConfig,
   type NormalizedReservation,
@@ -1577,7 +1578,8 @@ export async function estimateAutomationRun(
           return null;
         });
 
-  const currency = config.defaultCurrency;
+  // The tenant's credit currency: their billing currency once credits are sold in it, else the default.
+  const currency = await tenantCreditCurrency(tenantUserId, config);
   const monthly = automationMonthly({
     creditsPerRun,
     history,
@@ -1587,7 +1589,7 @@ export async function estimateAutomationRun(
   });
 
   const usedChannels = CAMPAIGN_CHANNELS.filter((c) => creditsPerChannel[c] > 0);
-  const autoRefill = autoRefillView(wallet?.autoRefill ?? null, config, usedChannels, monthly.costPerMonthMinor);
+  const autoRefill = autoRefillView(wallet?.autoRefill ?? null, config, usedChannels, monthly.costPerMonthMinor, new Date(), currency);
 
   return {
     ok: true,

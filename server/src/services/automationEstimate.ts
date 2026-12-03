@@ -23,6 +23,7 @@ import {
   type ChannelBalances,
   type CreditChannel,
 } from './creditBuckets';
+import { DEFAULT_CURRENCY, minorFactor } from '../adaptive/core/money';
 
 // ── Per-channel feasibility ──────────────────────────────────────────────────
 
@@ -208,7 +209,8 @@ export function automationMonthly(input: {
   }
 
   const creditsPerMonth = runsPerMonth * Math.max(0, input.creditsPerRun);
-  const costPerMonthMinor = input.creditsPerUnit > 0 ? Math.round((creditsPerMonth * 100) / input.creditsPerUnit) : 0;
+  const costPerMonthMinor =
+    input.creditsPerUnit > 0 ? Math.round((creditsPerMonth * minorFactor(input.currency)) / input.creditsPerUnit) : 0;
   return { runsPerMonth, basis, windowDays, creditsPerMonth, costPerMonthMinor, currency: input.currency };
 }
 
@@ -237,7 +239,7 @@ export interface AutoRefillView {
   /** One pack, in credits and money. */
   packCredits: number;
   packAmountMinor: number;
-  /** Monthly CHF ceiling in minor units; 0 = no cap. */
+  /** Monthly ceiling in minor units of `currency`; 0 = no cap. */
   monthlyCapMinor: number;
   spentThisMonthMinor: number;
   /** What the cap still allows this month; null when there is no cap. */
@@ -259,9 +261,14 @@ export function currentCapMonth(now = new Date()): string {
 }
 
 /** cms credit-buckets.js `amountMinorForMessages`, verbatim. */
-export function amountMinorForMessages(creditsPerUnit: number, creditsPerMessage: number, messages: number): number {
+export function amountMinorForMessages(
+  creditsPerUnit: number,
+  creditsPerMessage: number,
+  messages: number,
+  currency: string = DEFAULT_CURRENCY,
+): number {
   if (!(creditsPerUnit > 0) || !(creditsPerMessage > 0)) return 0;
-  return Math.ceil((messages * creditsPerMessage * 100) / creditsPerUnit);
+  return Math.ceil((messages * creditsPerMessage * minorFactor(currency)) / creditsPerUnit);
 }
 
 export function autoRefillView(
@@ -270,16 +277,25 @@ export function autoRefillView(
   usedChannels: CreditChannel[],
   costPerMonthMinor: number,
   now = new Date(),
+  /**
+   * The tenant's credit currency (creditCurrency.ts). cms charges a refill only in it, and stops
+   * auto-refill instead when the settings were saved in another currency; the view says the same.
+   * Omitted: the saved currency, else the rate card's default, as before.
+   */
+  tenantCurrency: string | null = null,
 ): AutoRefillView {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>;
   const month = currentCapMonth(now);
-  const enabled = r.enabled === true;
+  const savedCurrency = typeof r.currency === 'string' && r.currency ? r.currency : null;
+  // Saved in another currency than credits are sold in now: cms turns it off at the next refill.
+  const currencyChanged = Boolean(tenantCurrency && savedCurrency && savedCurrency !== tenantCurrency);
+  const enabled = r.enabled === true && !currencyChanged;
   const thresholdCredits = Number(r.thresholdCredits) || 0;
   const refillMessages = Number(r.refillMessages) || 0;
   const channel = (CREDIT_CHANNELS as string[]).includes(r.channel) ? (r.channel as CreditChannel) : null;
   const monthlyCapMinor = Number(r.monthlyCapMinor) || 0;
   const spentThisMonthMinor = r.capMonth === month ? Number(r.spentThisMonthMinor) || 0 : 0;
-  const currency = typeof r.currency === 'string' && r.currency ? r.currency : config.defaultCurrency;
+  const currency = tenantCurrency || savedCurrency || config.defaultCurrency;
 
   // refillAmountMinor: a channel-less pack is priced at the email rate.
   const perUnit = config.currencies?.[currency]?.creditsPerUnit || 0;
@@ -288,8 +304,8 @@ export function autoRefillView(
     priceChannel === 'sms'
       ? config.channelRates?.sms?.creditsPerSegment
       : config.channelRates?.[priceChannel]?.creditsPerMessage;
-  const packAmountMinor = refillMessages > 0 ? amountMinorForMessages(perUnit, Number(rate) || 0, refillMessages) : 0;
-  const packCredits = Math.floor((packAmountMinor * perUnit) / 100);
+  const packAmountMinor = refillMessages > 0 ? amountMinorForMessages(perUnit, Number(rate) || 0, refillMessages, currency) : 0;
+  const packCredits = Math.floor((packAmountMinor * perUnit) / minorFactor(currency));
 
   const configured = thresholdCredits > 0 && refillMessages > 0 && packAmountMinor > 0;
   const capLeftMinor = monthlyCapMinor > 0 ? Math.max(0, monthlyCapMinor - spentThisMonthMinor) : null;
@@ -315,7 +331,8 @@ export function autoRefillView(
     capLeftMinor,
     refillsLeftThisMonth,
     currency,
-    disabledReason: typeof r.disabledReason === 'string' ? r.disabledReason : null,
+    disabledReason:
+      typeof r.disabledReason === 'string' ? r.disabledReason : currencyChanged && r.enabled === true ? 'currency_changed' : null,
     helpsChannels,
     capCoversMonth,
   };

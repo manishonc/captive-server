@@ -228,5 +228,53 @@ test('amountMinorForMessages matches the cms formula', () => {
   assertEqual(amountMinorForMessages(0, 15, 7), 0);
 });
 
+console.log('\ncredit currency (multi-currency step 3)');
+
+const USD_CONFIG: RefillConfig = {
+  ...CONFIG,
+  currencies: { ...CONFIG.currencies, USD: { creditsPerUnit: 100 } },
+};
+
+test('a USD tenant sees the month and the pack in USD, same numbers as CHF', () => {
+  const chf = automationMonthly({ creditsPerRun: 16, history: null, guess30d: 25, creditsPerUnit: 100, currency: 'CHF' });
+  const usd = automationMonthly({ creditsPerRun: 16, history: null, guess30d: 25, creditsPerUnit: 100, currency: 'USD' });
+  assertEqual([usd.costPerMonthMinor, usd.currency], [chf.costPerMonthMinor, 'USD']);
+  const v = autoRefillView(
+    { enabled: true, thresholdCredits: 200, refillMessages: 200, channel: 'sms', monthlyCapMinor: 5000, currency: 'USD' },
+    USD_CONFIG,
+    ['sms'],
+    2400,
+    NOV,
+    'USD',
+  );
+  assertEqual([v.enabled, v.currency, v.packAmountMinor, v.packCredits, v.disabledReason], [true, 'USD', 3000, 3000, null]);
+});
+
+test('CHF tenant: passing the tenant currency changes nothing', () => {
+  const raw = { enabled: true, thresholdCredits: 200, refillMessages: 200, channel: 'sms', monthlyCapMinor: 5000, currency: 'CHF' };
+  const before = autoRefillView(raw, CONFIG, ['sms'], 2400, NOV);
+  const after = autoRefillView(raw, CONFIG, ['sms'], 2400, NOV, 'CHF');
+  assertEqual(after, before);
+  const unsaved = { ...raw, currency: undefined };
+  assertEqual(autoRefillView(unsaved, CONFIG, ['sms'], 2400, NOV, 'CHF'), autoRefillView(unsaved, CONFIG, ['sms'], 2400, NOV));
+});
+
+test('settings saved in CHF read as off once credits are sold in USD', () => {
+  const v = autoRefillView(
+    { enabled: true, thresholdCredits: 200, refillMessages: 200, channel: 'sms', monthlyCapMinor: 5000, currency: 'CHF' },
+    USD_CONFIG,
+    ['sms'],
+    2400,
+    NOV,
+    'USD',
+  );
+  assertEqual([v.enabled, v.disabledReason, v.currency, v.capCoversMonth], [false, 'currency_changed', 'USD', null]);
+});
+
+test('amountMinorForMessages uses the currency minor unit', () => {
+  assertEqual(amountMinorForMessages(100, 15, 7, 'USD'), 105);
+  assertEqual(amountMinorForMessages(100, 15, 7, 'JPY'), 2);
+});
+
 console.log(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed === 0 ? 0 : 1);

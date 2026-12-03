@@ -19,6 +19,7 @@ import { triggerAutoRefill } from './autoRefillTrigger';
 import { sendEmail } from './brevo';
 import { smsSegments } from './smsBilling';
 import { DEFAULT_CURRENCY } from '../adaptive/core/money';
+import { creditCurrencyForTenant } from './creditCurrency';
 import {
   CREDIT_CHANNELS,
   SHARED_KEY,
@@ -128,6 +129,22 @@ export async function getCreditConfig(): Promise<CreditConfig> {
 
 export function invalidateCreditConfig(): void {
   configCache = null;
+}
+
+/**
+ * The currency a tenant's credit costs are shown in: their billing currency (`Users/{tenantId}`)
+ * when the rate card sells credits in it, else the rate card's default (see creditCurrency.ts).
+ * A failed read falls back to the default, as every estimate did before.
+ */
+export async function tenantCreditCurrency(tenantUserId: string, config: CreditConfig): Promise<string> {
+  if (!tenantUserId) return creditCurrencyForTenant(config, null);
+  try {
+    const snap = await db.collection('Users').doc(tenantUserId).get();
+    return creditCurrencyForTenant(config, snap.exists ? (snap.data() as Record<string, unknown>) : null);
+  } catch (err) {
+    console.error('[CREDITS] billing currency read failed, using the default:', err);
+    return creditCurrencyForTenant(config, null);
+  }
 }
 
 // ── SMS segment math (GSM-7 vs UCS-2) ────────────────────────────────────────

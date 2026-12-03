@@ -61,7 +61,7 @@ import {
   type Catalogue,
   type OwnerPlaybookView,
 } from './catalogue';
-import { getCreditConfig } from '../../services/credits';
+import { getCreditConfig, tenantCreditCurrency } from '../../services/credits';
 import { getEntitlements, isLapsedForSending } from '../../services/entitlements';
 import { applyAudienceToStats } from './audience';
 import { launchAwareOverview } from './startSending';
@@ -270,7 +270,8 @@ export async function estimate(tenantUserId: string, body: unknown): Promise<Est
         ladder: t?.definition.channelLadder ?? (['email'] as Channel[]),
       };
     });
-  const currency = rateCard.defaultCurrency || DEFAULT_CURRENCY;
+  // The tenant's credit currency: their billing currency once credits are sold in it, else the default.
+  const currency = (await tenantCreditCurrency(tenantUserId, rateCard)) || DEFAULT_CURRENCY;
   const result = estimateMonthly(
     [...venues.keys()].map((id) => ({ venueId: id, ...(stats.get(id) ?? { captures30d: 0, optedIn30d: 0, withPhone: 0, emailOnly: 0 }) })),
     journeyInputs,
