@@ -8,7 +8,7 @@
  * is blocked, not sent with "{{guestinfo.wifiName}}" in it.
  */
 
-import { renderText, type RenderValues } from '../core/render';
+import { RENDER_CURRENCY, renderText, type RenderValues } from '../core/render';
 import { canonicalField, parseMergeExpressions } from '../core/registry';
 import { isI18n, pickLang, type ChannelContent, type I18n, type Offer, type SlotValue } from '../core/schemas';
 import type { Channel, Lang } from '../core/constants';
@@ -39,6 +39,8 @@ export interface RenderInputs {
   stay?: { checkInAt: number; checkOutAt: number; nights: number; times: StayTimes } | null;
   /** PR A7: the regular's Bring-a-friend code (or a same-length stand-in for pricing). */
   referralCode?: string | null;
+  /** The venue's currency: a price written "CHF {{slot.…}}" is sent in it (core/render.ts). */
+  currency?: string;
 }
 
 const GUEST_INFO_FIELDS = [
@@ -77,6 +79,7 @@ export function renderValues(i: RenderInputs): RenderValues {
     'contact.lastName': i.contact.lastName ?? '',
     'venue.name': i.venueName,
   };
+  if (i.currency) values[RENDER_CURRENCY] = i.currency;
   for (const [kind, url] of Object.entries(i.links)) if (url) values[`link.${kind}`] = url;
 
   const label = i.vars.offerLabel;

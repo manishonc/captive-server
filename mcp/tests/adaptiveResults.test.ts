@@ -170,6 +170,17 @@ test('results: revenue is labelled an estimate with its basis', () => {
   assert(/estimate/i.test(r.basis) && /9 guests who came back/.test(r.basis) && /CHF 45\.00/.test(r.basis) && /average spend/.test(r.basis), `basis: ${r.basis}`);
 });
 
+test('results: the venue currency passes when the server sends it; USD money reads in dollars', () => {
+  const old = resultsView(resultsFixture()).venues[0] as Raw;
+  assert(!('currency' in old), 'no currency from an older server');
+  const v = resultsView(
+    resultsFixture({ currency: 'USD', card: cardFixture({ estimatedRevenue: { amountMinor: 40500, currency: 'USD', averageSpendMinor: 4500, basis: 'x' } }) }),
+  ).venues[0] as Raw;
+  eq(v.currency, 'USD', 'currency');
+  eq(v.estimatedRevenue.amount, '$405.00', 'amount');
+  assert(/\$45\.00/.test(v.estimatedRevenue.basis), `basis: ${v.estimatedRevenue.basis}`);
+});
+
 test('results: no average spend → revenue null with a reason', () => {
   const v = resultsView(resultsFixture({ card: cardFixture({ estimatedRevenue: null }) })).venues[0] as Raw;
   eq(v.estimatedRevenue, null, 'estimatedRevenue');

@@ -44,7 +44,8 @@ import {
 } from '../core/validateSetup';
 import { error as issueError, makeReport, type Issue, type ValidationReport } from '../core/issues';
 import { estimateMonthly, type EstimateResult } from '../core/estimate';
-import { DEFAULT_CURRENCY } from '../core/money';
+import { DEFAULT_CURRENCY, venueCurrency } from '../core/money';
+import { tenantDefaultVenueCurrency, venueCurrencyOf } from '../store/venueCurrency';
 import { journeySmsParts, withSmsSteps } from './estimateSms';
 import { pricingLinks } from '../send/links';
 import { renderText, sampleValues } from '../core/render';
@@ -142,7 +143,7 @@ export async function getOverview(tenantUserId: string) {
     listPlaybookHeaders(),
     loadCatalogue(),
   ]);
-  const overlap = await detectOverlap(tenantUserId, venues.map((v) => v.venueId));
+  const [overlap, tenantCurrency] = await Promise.all([detectOverlap(tenantUserId, venues.map((v) => v.venueId)), tenantDefaultVenueCurrency(tenantUserId)]);
   const byVenue = new Map(adaptive.map((a) => [a.venueId, a]));
   const headerOf = new Map(headers.map((h) => [h.key, h]));
 
@@ -174,6 +175,8 @@ export async function getOverview(tenantUserId: string) {
       address: v.address,
       venueTimezone: v.timezone,
       timezone: av?.timezone ?? v.timezone,
+      // The venue's local currency: its own pick, else the account's billing currency.
+      currency: venueCurrency(av?.currency, tenantCurrency),
       adaptive: av
         ? {
             status: av.status,
@@ -240,7 +243,10 @@ export async function validateSetupInput(tenantUserId: string, body: unknown): P
   return { report };
 }
 
-export async function estimate(tenantUserId: string, body: unknown): Promise<EstimateResult & { basis: string; returnRate: number; avgSpendMinor: number }> {
+export async function estimate(
+  tenantUserId: string,
+  body: unknown,
+): Promise<EstimateResult & { revenueCurrency: string | null; basis: string; returnRate: number; avgSpendMinor: number }> {
   const input = estimateInputSchema.parse(body);
   const venues = await ownedVenues(tenantUserId, input.venueIds);
   const [{ header, version }, cat, stats, rateCard] = await Promise.all([
@@ -272,6 +278,11 @@ export async function estimate(tenantUserId: string, body: unknown): Promise<Est
     });
   // The tenant's credit currency: their billing currency once credits are sold in it, else the default.
   const currency = (await tenantCreditCurrency(tenantUserId, rateCard)) || DEFAULT_CURRENCY;
+  // The revenue is the venues' money (their local currency); null when the picked venues differ.
+  const venueCurrencies = await Promise.all(
+    [...venues.keys()].map(async (id) => input.currencies?.[id] ?? venueCurrencyOf(await getAdaptiveVenue(id).catch(() => null), tenantUserId)),
+  );
+  const revenueCurrency = venueCurrencies.every((c) => c === venueCurrencies[0]) ? venueCurrencies[0] ?? null : null;
   const result = estimateMonthly(
     [...venues.keys()].map((id) => ({ venueId: id, ...(stats.get(id) ?? { captures30d: 0, optedIn30d: 0, withPhone: 0, emailOnly: 0 }) })),
     journeyInputs,
@@ -306,7 +317,7 @@ export async function estimate(tenantUserId: string, body: unknown): Promise<Est
   };
   Object.assign(result, withSmsSteps(result, estimateVenues, journeysWithParts, estimatePrices));
   Object.assign(result, { audience: audienceByVenue });
-  return { ...result, basis: 'Guests who said yes to messages in the last 30 days', returnRate: hints.returnRate, avgSpendMinor: hints.avgSpend.amountMinor };
+  return { ...result, revenueCurrency, basis: 'Guests who said yes to messages in the last 30 days', returnRate: hints.returnRate, avgSpendMinor: hints.avgSpend.amountMinor };
 }
 
 export interface PreviewMessage {
@@ -331,6 +342,12 @@ export async function preview(tenantUserId: string, body: unknown): Promise<{ jo
   const input = previewInputSchema.parse(body);
   let venueName = 'Your venue';
   if (input.venueId) venueName = (await ownedVenues(tenantUserId, [input.venueId])).get(input.venueId)?.name ?? venueName;
+  // Prices in the wording (the late check-out price, an offer amount) in the venue's currency.
+  const currency = input.currency
+    ? input.currency
+    : input.venueId
+    ? await venueCurrencyOf(await getAdaptiveVenue(input.venueId).catch(() => null), tenantUserId)
+    : await tenantDefaultVenueCurrency(tenantUserId);
   const [{ header, version }, cat] = await Promise.all([livePlaybook(input.playbookKey, input.playbookVersion), loadCatalogue()]);
   const content = versionContent(version);
   const entry = content.journeys.find((j) => j.journeyKey === input.journeyKey);
@@ -340,11 +357,11 @@ export async function preview(tenantUserId: string, body: unknown): Promise<{ jo
   const playbook = setupPlaybook(header, version);
   const { journeys } = resolveSetupJourneys({ [input.journeyKey]: { enabled: true, slots: input.slots } }, playbook, setupTemplates(cat, content));
   const slots = journeys[input.journeyKey]?.slots ?? {};
-  const baseValues = sampleValues({ lang: input.lang, venueName, slots, offers: content.offerMenuDefaults });
+  const baseValues = sampleValues({ lang: input.lang, venueName, slots, offers: content.offerMenuDefaults, currency });
 
   const messages: PreviewMessage[] = found.definition.previewSteps.map((step) => {
     // PR S: a step may show another offer blank (Win-back's stages).
-    const values = step.offerSlot ? sampleValues({ lang: input.lang, venueName, slots, offers: content.offerMenuDefaults, offerSlot: step.offerSlot }) : baseValues;
+    const values = step.offerSlot ? sampleValues({ lang: input.lang, venueName, slots, offers: content.offerMenuDefaults, offerSlot: step.offerSlot, currency }) : baseValues;
     const base = { nodeId: step.nodeId, ...(step.offerSlot ? { offerSlot: step.offerSlot } : {}), channel: step.channel, when: pickLang(step.when, input.lang), why: pickLang(step.why, input.lang) };
     if (step.channel === 'page' || !step.pool) {
       const staff = typeof slots.staff_name === 'string' ? slots.staff_name : '';
@@ -399,6 +416,7 @@ export async function preview(tenantUserId: string, body: unknown): Promise<{ jo
     venueName,
     slots,
     offers: content.offerMenuDefaults,
+    currency,
     design: { brand, poweredBy },
     // PR image header: the venue's picture decides which WhatsApp templates its guests get.
     ...(input.venueId ? { venueImage: await venueWhatsAppImageUrl(tenantUserId, input.venueId) } : {}),
@@ -478,6 +496,9 @@ export async function saveSetups(tenantUserId: string, body: unknown, actor: Act
     }
     tzOf.set(id, given ? given : avOf.get(id)?.timezone ?? owned.get(id)!.timezone);
   }
+  // The venue's local currency: the owner's pick in this save, else the saved one, else the account's.
+  const tenantCurrency = await tenantDefaultVenueCurrency(tenantUserId);
+  const currencyOf = new Map(venueIds.map((id) => [id, venueCurrency(input.currencies[id] ?? avOf.get(id)?.currency, tenantCurrency)]));
   if (issues.some((i) => i.severity === 'error')) throw validationFailed('Some settings need fixing before saving', issues);
 
   let estimateByVenue = new Map<string, { creditsPerMonth: number; revenuePerMonthMinor: number; currency: string }>();
@@ -496,7 +517,7 @@ export async function saveSetups(tenantUserId: string, body: unknown, actor: Act
     try {
       const est = await estimate(tenantUserId, { playbookKey: input.playbookKey, playbookVersion: resolved.version.version, venueIds, journeys: input.journeys });
       estimateByVenue = new Map(
-        est.perVenue.map((p) => [p.venueId, { creditsPerMonth: p.credits, revenuePerMonthMinor: p.revenueMinor, currency: est.currency }]),
+        est.perVenue.map((p) => [p.venueId, { creditsPerMonth: p.credits, revenuePerMonthMinor: p.revenueMinor, currency: currencyOf.get(p.venueId) ?? est.currency }]),
       );
     } catch (err) {
       console.error('[ADAPTIVE] estimate at turn-on failed (continuing):', err);
@@ -505,7 +526,9 @@ export async function saveSetups(tenantUserId: string, body: unknown, actor: Act
     if (input.audience) {
       try {
         const withChoice = await estimate(tenantUserId, { playbookKey: input.playbookKey, playbookVersion: resolved.version.version, venueIds, journeys: input.journeys, audience: input.audience });
-        estimateByVenue = new Map(withChoice.perVenue.map((p) => [p.venueId, { creditsPerMonth: p.credits, revenuePerMonthMinor: p.revenueMinor, currency: withChoice.currency }]));
+        estimateByVenue = new Map(
+          withChoice.perVenue.map((p) => [p.venueId, { creditsPerMonth: p.credits, revenuePerMonthMinor: p.revenueMinor, currency: currencyOf.get(p.venueId) ?? withChoice.currency }]),
+        );
       } catch (err) {
         console.error('[ADAPTIVE] estimate with the audience choice failed (continuing):', err);
       }
@@ -523,8 +546,10 @@ export async function saveSetups(tenantUserId: string, body: unknown, actor: Act
       tenantUserId,
       businessType: asVenueType(venue.venueType),
       timezone: tzOf.get(id) ?? null,
+      ...(input.currencies[id] ? { currency: input.currencies[id] } : {}),
       overlap: { ...overlap, acknowledged: input.overlapAck[id] === true },
-      avgSpendPerVisit: hints.avgSpend.amountMinor ? hints.avgSpend : null,
+      // The playbook's average spend is a platform number: the same number in the venue's currency.
+      avgSpendPerVisit: hints.avgSpend.amountMinor ? { amountMinor: hints.avgSpend.amountMinor, currency: currencyOf.get(id) ?? hints.avgSpend.currency } : null,
       estimate: estimateByVenue.get(id) ?? null,
       setup: { playbookKey: input.playbookKey, playbookVersion: resolved.version.version, journeys: journeysOf.get(id) ?? resolved.journeys, offerMenu },
       activateKey: input.activate ? input.playbookKey : undefined,

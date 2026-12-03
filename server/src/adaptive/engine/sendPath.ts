@@ -64,7 +64,8 @@ import { journeyOnState, loadContact, loadGuestInfo, type PinnedConfig, type Ven
 import { DRY_RUN_LINKS, linkGates, missingReason, renderMessage, renderValues, variantContent, variantEligible, whatsappParams, type LinkKind, type WaTemplateContent } from './renderSend';
 import { resolveStayTimes } from '../stays/times';
 import type { LoadedStay } from '../stays/store';
-import { renderText } from '../core/render';
+import { RENDER_CURRENCY, renderText } from '../core/render';
+import { venueCurrencyOf } from '../store/venueCurrency';
 import { REFERRAL_CODE_STANDIN, friendOfferOf } from '../core/referrals';
 import { mintReferralCode } from '../referrals/store';
 import { platformLiveSendsSince, venueLiveSendsSince, venueServiceSendsSince } from './counts';
@@ -543,6 +544,8 @@ export async function runSend(a: SendArgs): Promise<SendOutcome> {
   const unsubscribeUrl = channel === 'email' && cfg.purpose === 'marketing' && mode === 'live' ? unsubscribeUrlFor(guestId, inst.meta.venueId, sendKey) : '';
   if (unsubscribeUrl) priceLinks.unsubscribe = unsubscribeUrl;
   else if (channel === 'email' && cfg.purpose === 'marketing' && mode === 'test') priceLinks.unsubscribe = DRY_RUN_LINKS.unsubscribe;
+  // The venue's currency: a price in the wording ("CHF {{slot.late_checkout_price}}") goes out in it.
+  const currency = await venueCurrencyOf(a.ctx?.adaptive, a.ctx?.tenantUserId ?? inst.meta.tenantUserId);
   // PR A7: the Bring-a-friend code — a same-length stand-in until the gate says yes (then minted).
   const valuesWith = (links: Partial<Record<LinkKind, string>>, referralCode: string = REFERRAL_CODE_STANDIN) =>
     renderValues({
@@ -558,6 +561,7 @@ export async function runSend(a: SendArgs): Promise<SendOutcome> {
       // Stay dates and nights, and the check-in/out times the stay was scheduled with (D-C20).
       stay: inst.meta.context.stayId && a.stay ? { checkInAt: a.stay.checkInAt, checkOutAt: a.stay.checkOutAt, nights: a.stay.nights, times: resolveStayTimes(guestInfo) } : null,
       referralCode,
+      currency,
     });
   const values = valuesWith(priceLinks);
   const rendered = renderMessage(vc.content, channel, values);
@@ -938,7 +942,7 @@ async function dispatchLive(d: LiveArgs): Promise<SendOutcome> {
         brand,
         content: d.content,
         values: finalValues,
-        facts: { purpose: d.cfg.purpose, pool: d.cfg.pool, offer: offer ? { kind: offer.kind, value: offer.value, currency: offer.currency } : null },
+        facts: { purpose: d.cfg.purpose, pool: d.cfg.pool, offer: offer ? { kind: offer.kind, value: offer.value, currency: offer.currency ?? finalValues[RENDER_CURRENCY] } : null },
       },
     });
     if ('error' in composed) return block('unsupported_format');

@@ -36,6 +36,8 @@ export interface WeeklyResults {
   heatmap?: Heatmap;
   journeys?: Array<{ journeyKey: string; name: string; goal?: GoalKind; funnel?: JourneyFunnel }>;
   waitingForCredits?: { messagesWaiting: number; lowBalance: boolean };
+  /** The venue's local currency (results.ts); money without its own currency is shown in it. */
+  currency?: string;
 }
 
 export interface WeeklyVenue {
@@ -222,8 +224,8 @@ function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-function creditsMoney(credits: number, avg: { currency: string } | null, input: WeeklyInput): Money | null {
-  const currency = avg?.currency ?? input.defaultCurrency;
+function creditsMoney(credits: number, avg: { currency: string } | null, input: WeeklyInput, venueCurrency?: string): Money | null {
+  const currency = avg?.currency ?? venueCurrency ?? input.defaultCurrency;
   const perUnit = input.creditsPerUnit[currency];
   if (!currency || !(perUnit > 0)) return null;
   return { amountMinor: toMinor(credits / perUnit, currency), currency };
@@ -295,7 +297,7 @@ export function venueBlock(v: WeeklyVenue, input: WeeklyInput): VenueBlock {
   const channels = ['sms', 'email', 'whatsapp']
     .filter((ch) => n0(c.messages.byChannel[ch]) > 0)
     .map((ch) => `${fmtNum(n0(c.messages.byChannel[ch]))} ${ch === 'sms' ? 'SMS' : ch === 'email' ? (input.lang === 'de' ? 'E-Mail' : 'email') : 'WhatsApp'}`);
-  const cost = creditsMoney(c.creditsUsed.total, avg, input);
+  const cost = creditsMoney(c.creditsUsed.total, avg, input, v.week.currency);
   const snapshot: VenueBlock['snapshot'] = [
     { label: w.reached, value: fmtNum(c.guestsStarted), note: w.reachedNote },
     { label: w.messages, value: fmtNum(c.messages.total), note: [channels.join(' · '), c.messages.service > 0 ? w.infoFree(fmtNum(c.messages.service)) : ''].filter(Boolean).join(' — ') || undefined },

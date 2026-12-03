@@ -22,6 +22,21 @@ export function normalizeCurrency(value: unknown, fallback: string = DEFAULT_CUR
   return /^[A-Z]{3}$/.test(code) ? code : fallback;
 }
 
+/** A launch currency ("usd" → "USD"), or null for anything else. */
+export function launchCurrencyOrNull(value: unknown): LaunchCurrency | null {
+  const code = normalizeCurrency(value, '');
+  return (LAUNCH_CURRENCIES as readonly string[]).includes(code) ? (code as LaunchCurrency) : null;
+}
+
+/**
+ * A venue's local currency (the money its guests and owners read: offers, average spend, the
+ * late check-out price): the one saved on the venue (`AdaptiveVenues.currency`), else the
+ * tenant's billing currency, else CHF. Only launch currencies count.
+ */
+export function venueCurrency(saved: unknown, tenantCurrency?: unknown): LaunchCurrency {
+  return launchCurrencyOrNull(saved) ?? launchCurrencyOrNull(tenantCurrency) ?? (DEFAULT_CURRENCY as LaunchCurrency);
+}
+
 /** Digits after the decimal point (CHF 2, USD 2, JPY 0); 2 when the code is unknown or malformed. */
 export function currencyDecimals(code: string): number {
   try {

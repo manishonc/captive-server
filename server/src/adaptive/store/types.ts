@@ -135,6 +135,11 @@ export interface AdaptiveVenueDoc {
   utility: { enabled: boolean; installId: string | null; enabledAt: StoredTime; enabledBy: string | null };
   businessType: VenueType;
   timezone: string | null;
+  /**
+   * The venue's local currency ("CHF" | "USD"): offers, average spend and prices its guests and
+   * owner read. Missing → the tenant's billing currency (store/venueCurrency.ts).
+   */
+  currency?: string | null;
   avgSpendPerVisit: { amountMinor: number; currency: string } | null;
   overlap: OverlapInfo;
   estimate: { creditsPerMonth: number; revenuePerMonthMinor: number; currency: string; computedAt: StoredTime } | null;

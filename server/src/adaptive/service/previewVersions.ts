@@ -44,6 +44,8 @@ export interface PreviewVersionsInput {
   venueName: string;
   slots: Record<string, SlotValue>;
   offers: Offer[];
+  /** The venue's currency: an offer amount or a price without its own currency is shown in it (absent: CHF). */
+  currency?: string;
   /** The venue's look: with it, each email version also carries the email as guests see it (`html`). */
   design?: { brand: DesignBrand; poweredBy: boolean };
   /**
@@ -80,7 +82,7 @@ function designedEmail(input: PreviewVersionsInput, poolKey: string, content: un
       lang,
       content: content as { subject?: string; preheader?: string; body: string; bodyFormat?: 'text' | 'html' | 'blocks' },
       values,
-      facts: { purpose, pool: poolKey, offer: offer ? { kind: offer.kind, value: offer.value, currency: offer.currency } : null },
+      facts: { purpose, pool: poolKey, offer: offer ? { kind: offer.kind, value: offer.value, currency: offer.currency ?? input.currency } : null },
       unsubscribeUrl: purpose === 'marketing' ? values['link.unsubscribe'] ?? null : null,
       poweredBy: input.design!.poweredBy,
       // The owner's screen is light: show the light look (guests' emails follow their app).
@@ -101,7 +103,7 @@ export async function previewVersionsFor(input: PreviewVersionsInput): Promise<A
     const key = `${l}|${offerSlot ?? ''}`;
     let v = valuesCache.get(key);
     if (!v) {
-      v = sampleValues({ lang: l, venueName: input.venueName, slots, offers: input.offers, ...(offerSlot ? { offerSlot } : {}) });
+      v = sampleValues({ lang: l, venueName: input.venueName, slots, offers: input.offers, ...(offerSlot ? { offerSlot } : {}), ...(input.currency ? { currency: input.currency } : {}) });
       valuesCache.set(key, v);
     }
     return v;

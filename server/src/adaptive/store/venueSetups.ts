@@ -80,6 +80,8 @@ export interface VenueChange {
   businessType: VenueType;
   /** New IANA time zone; undefined keeps the stored one. */
   timezone?: string | null;
+  /** The venue's local currency the owner picked ("CHF" | "USD"); undefined keeps the stored one. */
+  currency?: string;
   overlap?: OverlapFlags & { acknowledged: boolean };
   avgSpendPerVisit?: { amountMinor: number; currency: string } | null;
   estimate?: { creditsPerMonth: number; revenuePerMonthMinor: number; currency: string } | null;
@@ -120,6 +122,7 @@ function newAdaptiveVenue(change: VenueChange, now: Date): AdaptiveVenueDoc {
     utility: { enabled: false, installId: null, enabledAt: null, enabledBy: null },
     businessType: change.businessType,
     timezone: change.timezone ?? null,
+    ...(change.currency ? { currency: change.currency } : {}),
     avgSpendPerVisit: change.avgSpendPerVisit ?? null,
     overlap: { legacyOnConnectChannels: [], automations: [], acknowledgedAt: null, acknowledgedBy: null },
     estimate: null,
@@ -192,6 +195,12 @@ export async function applyVenueChanges(changes: VenueChange[], actor: Actor, no
         };
       }
       if (c.avgSpendPerVisit && !av.avgSpendPerVisit) av.avgSpendPerVisit = c.avgSpendPerVisit;
+      if (c.currency) {
+        // The average spend is the playbook's number, not one the owner typed: it reads in the
+        // venue's currency (the same number), so it moves with the owner's pick.
+        if (av.currency !== c.currency && av.avgSpendPerVisit) av.avgSpendPerVisit = { ...av.avgSpendPerVisit, currency: c.currency };
+        av.currency = c.currency;
+      }
       if (c.estimate) av.estimate = { ...c.estimate, computedAt: now };
 
       // Marketing setup (+1 config version)
