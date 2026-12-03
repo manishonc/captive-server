@@ -37,6 +37,7 @@ import { getVenues } from '../store/tenantData';
 import { modeFor, readEngineSettings } from '../store/engineSettings';
 import { loadCatalogue, templateVersion } from './catalogue';
 import { loadGuestInfo, loadVenueContext } from '../engine/context';
+import { venueCurrencyOf } from '../store/venueCurrency';
 import { linkGates, missingReason, renderMessage, renderValues, variantContent, variantEligible, type LinkKind } from '../engine/renderSend';
 import { composeEmail, maskSecretValues, placeholderLink, SHORT_CODE_LENGTH, smsFinalText } from '../send/compose';
 import { loadDesignBrand } from '../send/designBrand';
@@ -254,6 +255,8 @@ export async function testSend(tenantUserId: string, venueId: string, body: unkn
   // Rendered in the wording's own language, as the engine does (a French guest gets the English
   // wording with English values and the English STOP line when there is no French one).
   const wordingLang = content.locale;
+  // A price in the wording in the venue's currency, as the engine sends it.
+  const currency = await venueCurrencyOf(ctx?.adaptive, tenantUserId);
   const values = renderValues({
     lang: wordingLang,
     tz: ctx?.tz ?? venue.timezone ?? 'Europe/Zurich',
@@ -267,6 +270,7 @@ export async function testSend(tenantUserId: string, venueId: string, body: unkn
     stay: isStay ? { checkInAt: at + DAY_MS, checkOutAt: at + 4 * DAY_MS + 2 * HOUR_MS, nights: 3, times: resolveStayTimes(guestInfo) } : null,
     // PR A7: an example Bring-a-friend code (a test send mints none).
     referralCode: 'ANNA-7K2Q',
+    currency,
   });
   const rendered = renderMessage(content.content, input.channel as Channel, values);
   if (rendered.missing.length) {
@@ -309,7 +313,7 @@ export async function testSend(tenantUserId: string, venueId: string, body: unkn
         brand,
         content: content.content as { subject?: string; preheader?: string; body: string; bodyFormat?: 'text' | 'html' | 'blocks' },
         values,
-        facts: { purpose, pool, offer: offer ? { kind: offer.kind, value: offer.value, currency: offer.currency } : null },
+        facts: { purpose, pool, offer: offer ? { kind: offer.kind, value: offer.value, currency: offer.currency ?? currency } : null },
       },
     });
     if ('error' in composed) throw new ApiError('bad_request', "This email's format can't be sent yet");

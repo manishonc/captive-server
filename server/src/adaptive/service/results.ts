@@ -22,7 +22,8 @@ import { getVenues } from '../store/tenantData';
 import { listAdaptiveVenues } from '../store/venueSetups';
 import { loadCatalogue, templateVersion } from './catalogue';
 import { pickLang } from '../core/schemas';
-import { DEFAULT_CURRENCY } from '../core/money';
+import { venueCurrency } from '../core/money';
+import { tenantDefaultVenueCurrency } from '../store/venueCurrency';
 import { localDateKey, HOUR_MS } from '../core/runtime/time';
 import { isValidTimeZone } from '../core/runtime/time';
 import { statsDocId } from '../rollups/journeyStats';
@@ -205,11 +206,11 @@ export async function getResults(tenantUserId: string, query: { venueId?: unknow
   const waits = await accountWaits(tenantUserId, wallet);
   // The credit price per currency (cached), for the dashboard's "credits ≈ CHF x".
   let creditsPerUnit: Record<string, number> = {};
-  let defaultCurrency = DEFAULT_CURRENCY;
+  // Each venue's money is in its local currency: its own pick, else the account's billing currency.
+  const tenantCurrency = await tenantDefaultVenueCurrency(tenantUserId);
   if (withDetail) {
     try {
       const rate = await getCreditConfig();
-      defaultCurrency = rate.defaultCurrency || DEFAULT_CURRENCY;
       creditsPerUnit = Object.fromEntries(Object.entries(rate.currencies ?? {}).map(([c, x]) => [c, Number(x?.creditsPerUnit) || 0]));
     } catch {
       creditsPerUnit = {};
@@ -221,6 +222,7 @@ export async function getResults(tenantUserId: string, query: { venueId?: unknow
   for (const av of venueDocs) {
     const venue = venues.get(av.venueId);
     const tz = [av.timezone, venue?.timezone].find((z) => isValidTimeZone(z)) ?? 'Europe/Zurich';
+    const currency = venueCurrency(av.currency, tenantCurrency);
     // `days` (the dashboard's 7 / 30 / 90 buttons): the last N venue-local days ending `to` (default
     // today on the engine clock); `from` wins when both are given.
     const today = localDateKey(new Date(t), tz);
@@ -244,6 +246,8 @@ export async function getResults(tenantUserId: string, query: { venueId?: unknow
       venueId: av.venueId,
       name: venue?.name ?? null,
       timezone: tz,
+      // The venue's local currency (money without its own currency is shown in it).
+      currency,
       // Each venue's own window: its local dates (venues in other time zones can differ by a day).
       range: { from: r.from, to: r.to },
       card: cardNumbers({ venue: venueSum.live, returnConversions: conv('live'), averageSpend: av.avgSpendPerVisit ?? null, upcomingStays: upcoming }),
@@ -259,7 +263,7 @@ export async function getResults(tenantUserId: string, query: { venueId?: unknow
               const base = { journeyKey: j.journeyKey, name: j.name, returnVisit: j.returnVisit, live: s.live as NumMap, testRun: s.testRun as NumMap };
               if (!withDetail) return base;
               const goal = goalKindOf(j.goalEvent, j.endsOnRating);
-              const money: FunnelMoney = { averageSpend: av.avgSpendPerVisit ?? null, creditsPerUnit, defaultCurrency };
+              const money: FunnelMoney = { averageSpend: av.avgSpendPerVisit ?? null, creditsPerUnit, defaultCurrency: currency };
               return { ...base, goal, funnel: journeyFunnel(s.live, goal, money), testRunFunnel: journeyFunnel(s.testRun, goal, money) };
             }),
           }

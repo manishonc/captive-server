@@ -395,6 +395,8 @@ function venueResultView(raw: unknown, byJourney: boolean, detail = false) {
     venueId: str(v.venueId, 128),
     name: str(v.name, 120),
     timezone: str(v.timezone, 64),
+    // The venue's local currency (its money is shown in it); absent from older servers.
+    ...(str(v.currency, 3) ? { currency: str(v.currency, 3) } : {}),
     // The venue's own local dates (venues in other time zones can be a day apart).
     period: str(range.from, 10) && str(range.to, 10) ? { from: str(range.from, 10), to: str(range.to, 10) } : null,
     guestsStarted: c.guestsStarted,

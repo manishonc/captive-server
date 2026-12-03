@@ -191,7 +191,7 @@ export interface FunnelMoney {
   averageSpend: Money | null;
   /** Credits per one unit of each currency (CreditConfig.currencies, e.g. CHF 100). */
   creditsPerUnit: Record<string, number>;
-  /** The currency to price credits in when the venue has no average spend. */
+  /** The currency to price credits in when the venue has no average spend: the venue's local currency. */
   defaultCurrency: string;
 }
 

@@ -9,8 +9,35 @@ import { canonicalField, parseMergeExpressions } from './registry';
 import { pickLang, type I18n, type Offer, type SlotValue } from './schemas';
 import type { Lang } from './constants';
 import { sampleOccasionValues } from './scans/occasions';
+import { formatMoney, launchCurrencyOrNull, toMinor } from './money';
 
 export type RenderValues = Record<string, string | undefined>;
+
+/**
+ * The venue's currency in a set of values. Not a merge field: a blank can't name `$…`, so no
+ * wording can print it; renderText reads it to write prices (localizePriceBlanks).
+ */
+export const RENDER_CURRENCY = '$currency';
+
+/** "CHF {{slot.late_checkout_price}}": a CHF amount the owner fills in (no filters). */
+const CHF_PRICE_BLANK = /\bCHF[ \u00a0]?(\{\{\s*(slot\.[A-Za-z0-9_]+)\s*\}\})/g;
+
+/**
+ * Wording written for CHF ("Late check-out until 14:00 is CHF {{slot.late_checkout_price}}") in
+ * the venue's currency: for a USD venue the price and its code become "$30". A CHF venue, or
+ * values without a currency, get the text back unchanged (byte for byte). A blank without a
+ * number is left as it is, so a missing value is still reported.
+ */
+export function localizePriceBlanks(text: string, values: RenderValues): string {
+  const currency = launchCurrencyOrNull(values[RENDER_CURRENCY]);
+  if (!currency || currency === 'CHF' || !text.includes('CHF')) return text;
+  return text.replace(CHF_PRICE_BLANK, (all, _blank: string, field: string) => {
+    const raw = values[field];
+    const amount = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
+    if (!Number.isFinite(amount)) return all;
+    return formatMoney(toMinor(amount, currency), currency, { decimals: 'exact', grouping: false });
+  });
+}
 
 export interface RenderResult {
   text: string;
@@ -20,8 +47,8 @@ export interface RenderResult {
 
 export function renderText(text: string, values: RenderValues): RenderResult {
   const unknown: string[] = [];
-  let out = text;
-  for (const expr of parseMergeExpressions(text)) {
+  let out = localizePriceBlanks(text, values);
+  for (const expr of parseMergeExpressions(out)) {
     const field = canonicalField(expr.name);
     let value = values[field];
     for (const filter of expr.filters) {
@@ -58,6 +85,8 @@ export interface SampleContext {
   now?: Date;
   /** PR S: show the offer of this blank (a preview step of Win-back's stages). */
   offerSlot?: string;
+  /** The venue's currency (prices in the wording are written in it); absent = as written (CHF). */
+  currency?: string;
 }
 
 const SAMPLE_LINKS: RenderValues = {
@@ -92,6 +121,7 @@ export function sampleValues(ctx: SampleContext): RenderValues {
     // PR A7: the example guest's Bring-a-friend code.
     'referral.code': 'ANNA-7K2Q',
   };
+  if (ctx.currency) values[RENDER_CURRENCY] = ctx.currency;
 
   // PR S: the scan journeys' occasion (a holiday, a slow time) for the example guest.
   Object.assign(values, sampleOccasionValues(ctx.lang));

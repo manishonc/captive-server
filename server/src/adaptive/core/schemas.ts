@@ -9,7 +9,7 @@
  */
 
 import { z } from 'zod';
-import { DEFAULT_CURRENCY } from './money';
+import { DEFAULT_CURRENCY, LAUNCH_CURRENCIES } from './money';
 import {
   CHANNELS,
   KEY_PATTERN,
@@ -439,6 +439,8 @@ export const setupInputSchema = z.object({
   venueIds: z.array(z.string().min(1).max(128)).min(1).max(50),
   journeys: z.record(keySchema, setupJourneyInputSchema),
   timezones: z.record(z.string(), z.string().max(64)).default({}),
+  /** The venue's local currency per venue (only the ones the owner picked); missing keeps the saved one. */
+  currencies: z.record(z.string(), z.enum(LAUNCH_CURRENCIES)).default({}),
   overlapAck: z.record(z.string(), z.boolean()).default({}),
   guestInfo: z.boolean().optional(),
   activate: z.boolean().default(false),
@@ -456,6 +458,8 @@ export const estimateInputSchema = z.object({
   journeys: z.record(keySchema, setupJourneyInputSchema),
   /** The "who gets messages" choice being picked (PR D); else the venue's saved one, else the defaults. */
   audience: z.record(z.string(), z.object({ sms: z.enum(['verified', 'all']), email: z.enum(['verified', 'all']) })).optional(),
+  /** The venue currency being picked; else the venue's saved one, else the account's (the return's currency). */
+  currencies: z.record(z.string(), z.enum(LAUNCH_CURRENCIES)).optional(),
 });
 
 export const previewInputSchema = z.object({
@@ -465,6 +469,8 @@ export const previewInputSchema = z.object({
   slots: z.record(z.string(), slotValueSchema).default({}),
   lang: langSchema.default('en'),
   venueId: z.string().min(1).max(128).optional(),
+  /** Prices in the wording in this currency (the owner's unsaved pick); else the venue's, else the account's. */
+  currency: z.enum(LAUNCH_CURRENCIES).optional(),
 });
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
