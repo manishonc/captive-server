@@ -24,6 +24,7 @@ import {
 } from '../services/venueMarketingCredits';
 import { SOCIAL_WIFI_WEBHOOK_SECRET, SOCIAL_WIFI_AP_MAP } from '../config/socialWifi';
 import { normalizeLanguage, resolveVariant } from '../services/guestLanguage';
+import { reviewAskGate } from '../services/venueReviewAsk';
 
 const router = Router();
 
@@ -190,9 +191,12 @@ async function scheduleSmsForVenue(
   const smsConfig = marketingDoc.data()?.events?.[wifiEvent]?.sms;
   if (!smsConfig?.enabled || !smsConfig?.messages?.length) return;
 
+  // A guest who already rated is never asked again (venueReviewAsk.ts).
+  const skipReviewAsk = reviewAskGate(venueId, wifiGuestId, '[SOCIAL_WIFI/SMS]');
   for (let i = 0; i < smsConfig.messages.length; i++) {
     const msg = resolveVariant(smsConfig.messages[i], guestLanguage);
     if (!msg.content) continue;
+    if (await skipReviewAsk(msg, 'sms', i)) continue;
 
     const delayMinutes = msg.delayMinutes ?? 0;
     const mRef = db.collection('CaptivePortal_Marketing').doc();
@@ -270,9 +274,12 @@ async function scheduleWhatsAppForVenue(
 
   const venueName: string = await getVenueName(venueId, marketingDoc.data()?.venueName);
 
+  // A guest who already rated is never asked again (venueReviewAsk.ts).
+  const skipReviewAsk = reviewAskGate(venueId, wifiGuestId, '[SOCIAL_WIFI/WA]');
   for (let i = 0; i < whatsappConfig.messages.length; i++) {
     const msg = resolveVariant(whatsappConfig.messages[i], guestLanguage);
     if (!msg.templateName || !msg.languageCode) continue;
+    if (await skipReviewAsk(msg, 'whatsapp', i)) continue;
 
     const delayMinutes: number = msg.delayMinutes ?? 0;
 
@@ -384,9 +391,12 @@ async function scheduleEmailForVenue(
 
   const venueName: string = await getVenueName(venueId, marketingDoc.data()?.venueName);
 
+  // A guest who already rated is never asked again (venueReviewAsk.ts).
+  const skipReviewAsk = reviewAskGate(venueId, wifiGuestId, '[SOCIAL_WIFI/EMAIL]');
   for (let i = 0; i < emailConfig.messages.length; i++) {
     const msg = resolveVariant(emailConfig.messages[i], guestLanguage);
     if (!msg.subject || !msg.body) continue;
+    if (await skipReviewAsk(msg, 'email', i)) continue;
 
     const delayMinutes = msg.delayMinutes ?? 0;
     const mRef = db.collection('CaptivePortal_Marketing').doc();

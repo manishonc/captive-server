@@ -10,6 +10,7 @@ import { authorizeGuest as unifiAuthorizeGuest, effectiveControllerUrl } from '.
 import { getVenueName } from '../services/venue';
 import { recordDeviceIdentity } from '../services/deviceRegistry';
 import { normalizeLanguage, resolveVariant } from '../services/guestLanguage';
+import { reviewAskGate } from '../services/venueReviewAsk';
 import { parseBirthdayMonth } from '../services/birthdayMonth';
 import { normalizeE164, normalizeEmail } from '../services/phone';
 import { checkFriendCode, knownAtVenue, referralOpenAt } from '../adaptive/referrals/store';
@@ -386,11 +387,14 @@ async function scheduleSmsForEvent(
     return;
   }
 
+  // A guest who already rated is never asked again (venueReviewAsk.ts).
+  const skipReviewAsk = reviewAskGate(venueId, wifiGuestId, '[SMS]');
   for (let i = 0; i < smsConfig.messages.length; i++) {
     // Base fields are the venue's default-language copy; a variant for this
     // guest's language overrides only the fields it defines.
     const msg = resolveVariant(smsConfig.messages[i], guestLanguage);
     if (!msg.content) continue;
+    if (await skipReviewAsk(msg, 'sms', i)) continue;
 
     const delayMinutes = msg.delayMinutes ?? 0;
 
@@ -519,12 +523,15 @@ async function scheduleWhatsAppForEvent(
 
   const venueName: string = await getVenueName(venueId, marketingDoc.data()?.venueName);
 
+  // A guest who already rated is never asked again (venueReviewAsk.ts).
+  const skipReviewAsk = reviewAskGate(venueId, wifiGuestId, '[WHATSAPP]');
   for (let i = 0; i < whatsappConfig.messages.length; i++) {
     const msg = resolveVariant(whatsappConfig.messages[i], guestLanguage);
     // languageCode here is the Meta template locale, pinned at save time from
     // the approved catalogue — a variant may swap it only for another approved
     // locale of the same template.
     if (!msg.templateName || !msg.languageCode) continue;
+    if (await skipReviewAsk(msg, 'whatsapp', i)) continue;
 
     const delayMinutes: number = msg.delayMinutes ?? 0;
 
@@ -691,9 +698,12 @@ async function scheduleEmailForEvent(
 
   const venueName: string = await getVenueName(venueId, marketingDoc.data()?.venueName);
 
+  // A guest who already rated is never asked again (venueReviewAsk.ts).
+  const skipReviewAsk = reviewAskGate(venueId, wifiGuestId, '[EMAIL]');
   for (let i = 0; i < emailConfig.messages.length; i++) {
     const msg = resolveVariant(emailConfig.messages[i], guestLanguage);
     if (!msg.subject || !msg.body) continue;
+    if (await skipReviewAsk(msg, 'email', i)) continue;
 
     const delayMinutes = msg.delayMinutes ?? 0;
 
