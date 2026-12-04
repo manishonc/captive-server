@@ -80,13 +80,14 @@ function resolveSpec(from: string, spec: string): string {
   return `${base} (unresolved)`;
 }
 
-function reach(entry: string): Set<string> {
+function reach(entry: string, stopAt: Set<string> = new Set()): Set<string> {
   const seen = new Set<string>();
   const stack = [entry];
   while (stack.length) {
     const f = stack.pop()!;
     if (seen.has(f)) continue;
     seen.add(f);
+    if (stopAt.has(f)) continue;
     if (f.startsWith(SRC) && existsSync(f) && statSync(f).isFile()) stack.push(...importsOf(f).map((s) => resolveSpec(f, s)));
   }
   return seen;
@@ -188,11 +189,19 @@ test('PR PV: the owner’s preview and WhatsApp Send test send through Adaptive�
 test('PR W3: the engine sends WhatsApp through Adaptive’s own adapter (registerAdapters) — never the template client, the sandbox Meta, the old sender or the API’s test adapter', () => {
   assert(reach(src('adaptive/send/adapters/index.ts')).has(WA_SENDER), 'registerAdapters does not load the WhatsApp sender');
   const engine = ['adaptive/worker/main.ts', 'adaptive/worker/worker.ts', 'adaptive/engine/sendPath.ts', 'adaptive/send/dispatch.ts', 'adaptive/send/adapters/index.ts'].map(src);
+  // The one way the worker may reach the old sender: the old venue automation messages it sends
+  // for the API (`venue_send` tasks, 2026-12-03) — not Adaptive's own sends, which this keeps apart.
+  const VENUE_SEND = src('services/venueSendQueue.ts');
   for (const e of engine) {
     assert(existsSync(e), `missing ${rel(e)}`);
-    const r = reach(e);
+    const r = reach(e, new Set([VENUE_SEND]));
     for (const bad of [META, SANDBOX, SOURCE, OLD_SENDER, WA_TEST_ADAPTER]) assert(!r.has(bad), `${rel(e)} reaches ${rel(bad)}`);
   }
+  // …and that path never reaches Adaptive's send path or its WhatsApp code.
+  const v = reach(VENUE_SEND);
+  for (const bad of [src('adaptive/engine/sendPath.ts'), src('adaptive/send/dispatch.ts'), WA_SENDER, META, SANDBOX, SOURCE, WA_TEST_ADAPTER]) assert(!v.has(bad), `services/venueSendQueue.ts reaches ${rel(bad)}`);
+  // Adaptive's own send path still never reaches it.
+  for (const e of ['adaptive/engine/sendPath.ts', 'adaptive/send/dispatch.ts', 'adaptive/send/adapters/index.ts'].map(src)) assert(!reach(e).has(VENUE_SEND), `${rel(e)} reaches services/venueSendQueue.ts`);
 });
 
 test('PR W3: the WhatsApp webhook hands statuses and STOPs to Adaptive through the ingest only (never the send path)', () => {

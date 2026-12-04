@@ -63,6 +63,7 @@ import { handleStayTrigger, type StayTriggerPayload } from '../stays/moments';
 import { learnVenue, rebuildPools } from '../bandit/learn';
 import { learnTask, poolTask } from '../bandit/tasks';
 import { firestoreScheduler } from '../queue/firestoreQueue';
+import { runVenueSendTask } from '../../services/venueSendQueue';
 import { AiLane } from '../brain/lane';
 import { scanWatchdog, type ScanVenuePayload } from '../scans/schedule';
 import { handleScanVenue } from '../scans/run';
@@ -397,6 +398,13 @@ export class AdaptiveWorker {
           console.log(`[ADAPTIVE WORKER] weekly email ${task.tenantUserId}: ${r.status}${'reason' in r && r.reason ? ` (${r.reason})` : ''}`);
           break;
         }
+        case 'venue_send': {
+          // A venue automation message (the old per-venue Wi-Fi event sends): a delayed WhatsApp
+          // message, or a retry after a provider error. Throws only for a failure worth retrying.
+          const r = await runVenueSendTask(task.payload, { nowMs: env.now, attempts: task.attempts, maxAttempts: task.maxAttempts });
+          if (r !== 'sent' && r !== 'already_sent') console.warn(`[ADAPTIVE WORKER] venue send ${task.id}: ${r}`);
+          break;
+        }
         default:
           await releaseTask(task.id, this.id, 10 * 60_000, env.now); // a kind this build doesn't know yet
           return;
@@ -410,7 +418,7 @@ export class AdaptiveWorker {
       await failTask(task.id, this.id, message, env.now).catch(() => undefined);
     } finally {
       // Whatever this task wrote for the venue is counted by its next rollup.
-      if (task.kind !== 'rollup_venue' && task.kind !== 'learn_arms' && task.kind !== 'learn_pool' && task.kind !== 'agent_run') await ensureRollup(task.venueId, task.tenantUserId).catch((err) => console.warn('[ADAPTIVE WORKER] arming the rollup failed:', err?.message || err));
+      if (task.kind !== 'rollup_venue' && task.kind !== 'learn_arms' && task.kind !== 'learn_pool' && task.kind !== 'agent_run' && task.kind !== 'venue_send') await ensureRollup(task.venueId, task.tenantUserId).catch((err) => console.warn('[ADAPTIVE WORKER] arming the rollup failed:', err?.message || err));
       this.inflight -= 1;
     }
   }
