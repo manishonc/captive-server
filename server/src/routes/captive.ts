@@ -1,10 +1,10 @@
 import { Router, Request, Response } from 'express';
 import { db } from '../firebase';
 import { FieldValue } from 'firebase-admin/firestore';
-import { CreateUserRequestBody, CaptivePortalUserDocument, CaptivePortalMarketingDocument, CaptivePortalSessionDocument, ConnectedPageField, ConnectedFormResponse, LoginPageConfig, ConsentPageConfig, WifiEvent, UnifiAuthorizeRequestBody, UnifiConfig } from '../types/captive';
-import { scheduleSms, toE164 } from '../services/twilio';
-import { sendEmail } from '../services/brevo';
-import { sendWhatsAppTemplate, toE164 as toE164WA, WhatsAppTemplateComponent } from '../services/whatsapp';
+import { CreateUserRequestBody, CaptivePortalUserDocument, CaptivePortalSessionDocument, ConnectedPageField, ConnectedFormResponse, LoginPageConfig, ConsentPageConfig, WifiEvent, UnifiAuthorizeRequestBody, UnifiConfig } from '../types/captive';
+import { toE164 } from '../services/twilio';
+import { deliverVenueSend } from '../services/venueSendQueue';
+import { toE164 as toE164WA, WhatsAppTemplateComponent } from '../services/whatsapp';
 import { swapVenueRatingUrl, swapTrackedLinks, createShortLink, VISITOR_BASE_URL, ShortLinkContext } from '../services/shortlinks';
 import { authorizeGuest as unifiAuthorizeGuest, effectiveControllerUrl } from '../services/unifi';
 import { getVenueName } from '../services/venue';
@@ -22,7 +22,6 @@ import { fireAutomationsForGuest } from '../services/campaigns';
 import {
   openVenueMarketingGate,
   admitVenueMarketingMessage,
-  chargeVenueMarketingMessage,
   recordHeldVenueMarketingSend,
 } from '../services/venueMarketingCredits';
 import { checkVerificationGate, verificationFields } from '../services/verificationGate';
@@ -435,44 +434,46 @@ async function scheduleSmsForEvent(
       continue;
     }
 
-    const messageSid = await scheduleSms(to, finalContent, delayMinutes);
-
-    if (messageSid) {
-      console.log('[SMS] Scheduled msg %d for wifi guest %s, sid=%s, delay=%d min', i, wifiGuestId, messageSid, delayMinutes);
-      await chargeVenueMarketingMessage(budget, {
-        sendId: mRef.id,
+    // Handed to Twilio now (Twilio holds the delay); a failure is retried from the
+    // queue or written as failed, and never stops this guest's other messages.
+    await deliverVenueSend(
+      {
         channel: 'sms',
-        cost: admission.cost,
-        smsContent: finalContent,
-      });
-      const record: CaptivePortalMarketingDocument = {
-        wifiEvent,
-        channel: 'sms',
-        accessPointId,
+        marketingDocId: mRef.id,
+        venueId,
+        tenantUserId: budget.tenantUserId,
         wifiGuestId,
-        messageSid,
         to,
-        content: finalContent,
-        messageIndex: i,
-        templateMessageId: msg.id || null,
-        delayMinutes,
-        sendAt: new Date(Date.now() + delayMinutes * 60 * 1000).toISOString(),
-        scheduledAt: FieldValue.serverTimestamp(),
-        deliveryStatus: 'scheduled',
-        shortCodes,
-        clickCount: 0,
-        firstClickedAt: null,
-        lastClickedAt: null,
-        firstVisitId: null,
-        visitedAt: null,
-        visitCount: 0,
-        ratingId: null,
-        ratedAt: null,
-        rating: null,
-      };
-      await mRef.set(record)
-        .catch((err) => console.error('[MARKETING ANALYTICS ERROR]', err));
-    }
+        sendAtMs: Date.now() + delayMinutes * 60 * 1000,
+        cost: admission.cost,
+        sms: { content: finalContent },
+        logTag: '[SMS]',
+      },
+      {
+        budget,
+        record: {
+          wifiEvent,
+          channel: 'sms',
+          accessPointId,
+          wifiGuestId,
+          to,
+          content: finalContent,
+          messageIndex: i,
+          templateMessageId: msg.id || null,
+          delayMinutes,
+          shortCodes,
+          clickCount: 0,
+          firstClickedAt: null,
+          lastClickedAt: null,
+          firstVisitId: null,
+          visitedAt: null,
+          visitCount: 0,
+          ratingId: null,
+          ratedAt: null,
+          rating: null,
+        },
+      },
+    );
   }
 }
 
@@ -595,38 +596,35 @@ async function scheduleWhatsAppForEvent(
       continue;
     }
 
-    // Meta Cloud API has no native scheduling — use setTimeout for short delays
-    // For production with long delays, replace with a job queue (e.g. Bull, GCP Tasks)
-    const sendFn = async () => {
-      const wamid = await sendWhatsAppTemplate(to, {
-        templateName: msg.templateName,
-        languageCode: msg.languageCode,
-        components,
-        delayMinutes,
-      });
-
-      if (wamid) {
-        console.log('[WHATSAPP] Sent msg %d for wifi guest %s, wamid=%s, delay=%d min', i, wifiGuestId, wamid, delayMinutes);
-        await chargeVenueMarketingMessage(budget, {
-          sendId: mRef.id,
-          channel: 'whatsapp',
-          cost: admission.cost,
-        });
-        const record = {
+    // Meta has no scheduling: a delayed message waits in the work queue (the
+    // adaptive-worker sends it), never in this process's memory, so a restart or
+    // deploy can't lose it. A failure is retried from the queue or written as failed.
+    await deliverVenueSend(
+      {
+        channel: 'whatsapp',
+        marketingDocId: mRef.id,
+        venueId,
+        tenantUserId: budget.tenantUserId,
+        wifiGuestId,
+        to,
+        sendAtMs: Date.now() + delayMinutes * 60 * 1000,
+        cost: admission.cost,
+        whatsapp: { templateName: msg.templateName, languageCode: msg.languageCode, components },
+        logTag: '[WHATSAPP]',
+      },
+      {
+        budget,
+        record: {
           wifiEvent,
           channel: 'whatsapp' as const,
           accessPointId,
           wifiGuestId,
-          wamid,
           to,
           templateName: msg.templateName,
           languageCode: msg.languageCode,
           messageIndex: i,
           templateMessageId: msg.id || null,
           delayMinutes,
-          sendAt: new Date(Date.now() + delayMinutes * 60 * 1000).toISOString(),
-          scheduledAt: FieldValue.serverTimestamp(),
-          deliveryStatus: 'sent',
           shortCodes,
           clickCount: 0,
           firstClickedAt: null,
@@ -637,20 +635,9 @@ async function scheduleWhatsAppForEvent(
           ratingId: null,
           ratedAt: null,
           rating: null,
-        };
-        await mRef.set(record)
-          .catch((err) => console.error('[WHATSAPP ANALYTICS ERROR]', err));
-      }
-    };
-
-    if (delayMinutes > 0) {
-      setTimeout(() => {
-        sendFn().catch((err) => console.error('[WHATSAPP DELAYED SEND ERROR]', err));
-      }, delayMinutes * 60 * 1000);
-      console.log('[WHATSAPP] Queued msg %d for wifi guest %s in %d min', i, wifiGuestId, delayMinutes);
-    } else {
-      await sendFn();
-    }
+        },
+      },
+    );
   }
 }
 
@@ -763,58 +750,54 @@ async function scheduleEmailForEvent(
       continue;
     }
 
-    // The 5th arg adds the RFC 8058 List-Unsubscribe headers, so Gmail/Apple
-    // show a native unsubscribe button. Empty string when unconfigured.
-    const messageId = await sendEmail(
-      userEmail,
-      finalSubject,
-      finalBody,
-      delayMinutes,
-      mergeCtx.unsubscribeUrl || undefined,
-    );
-
-    if (messageId) {
-      console.log('[EMAIL] Scheduled msg %d for wifi guest %s, id=%s, delay=%d min', i, wifiGuestId, messageId, delayMinutes);
-      await chargeVenueMarketingMessage(budget, {
-        sendId: mRef.id,
+    // Handed to Brevo now (Brevo holds the delay); the unsubscribe URL adds the
+    // RFC 8058 List-Unsubscribe headers. A failure is retried from the queue or
+    // written as failed, and never stops this guest's other messages.
+    await deliverVenueSend(
+      {
         channel: 'email',
-        cost: admission.cost,
-      });
-      const record = {
-        wifiEvent,
-        channel: 'email' as const,
-        accessPointId,
+        marketingDocId: mRef.id,
+        venueId,
+        tenantUserId: budget.tenantUserId,
         wifiGuestId,
-        messageId,
         to: userEmail,
-        // Record what was actually sent, not the template — analytics snippets
-        // and any support lookup should match the guest's inbox.
-        subject: finalSubject,
-        body: finalBody,
-        messageIndex: i,
-        templateMessageId: msg.id || null,
-        delayMinutes,
-        sendAt: new Date(Date.now() + delayMinutes * 60 * 1000).toISOString(),
-        scheduledAt: FieldValue.serverTimestamp(),
-        deliveryStatus: 'scheduled',
-        shortCodes,
-        clickCount: 0,
-        firstClickedAt: null,
-        lastClickedAt: null,
-        openCounted: false,
-        openedAt: null,
-        openCount: 0,
-        lastOpenedAt: null,
-        firstVisitId: null,
-        visitedAt: null,
-        visitCount: 0,
-        ratingId: null,
-        ratedAt: null,
-        rating: null,
-      };
-      await mRef.set(record)
-        .catch((err) => console.error('[EMAIL ANALYTICS ERROR]', err));
-    }
+        sendAtMs: Date.now() + delayMinutes * 60 * 1000,
+        cost: admission.cost,
+        email: { subject: finalSubject, body: finalBody, unsubscribeUrl: mergeCtx.unsubscribeUrl || undefined },
+        logTag: '[EMAIL]',
+      },
+      {
+        budget,
+        record: {
+          wifiEvent,
+          channel: 'email' as const,
+          accessPointId,
+          wifiGuestId,
+          to: userEmail,
+          // Record what was actually sent, not the template — analytics snippets
+          // and any support lookup should match the guest's inbox.
+          subject: finalSubject,
+          body: finalBody,
+          messageIndex: i,
+          templateMessageId: msg.id || null,
+          delayMinutes,
+          shortCodes,
+          clickCount: 0,
+          firstClickedAt: null,
+          lastClickedAt: null,
+          openCounted: false,
+          openedAt: null,
+          openCount: 0,
+          lastOpenedAt: null,
+          firstVisitId: null,
+          visitedAt: null,
+          visitCount: 0,
+          ratingId: null,
+          ratedAt: null,
+          rating: null,
+        },
+      },
+    );
   }
 }
 

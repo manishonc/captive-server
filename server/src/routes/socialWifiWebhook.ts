@@ -2,9 +2,8 @@ import { Router, Request, Response } from 'express';
 import { db } from '../firebase';
 import { FieldValue } from 'firebase-admin/firestore';
 import { WifiEvent } from '../types/captive';
-import { scheduleSms } from '../services/twilio';
-import { sendEmail } from '../services/brevo';
-import { sendWhatsAppTemplate, WhatsAppTemplateComponent } from '../services/whatsapp';
+import { deliverVenueSend } from '../services/venueSendQueue';
+import { WhatsAppTemplateComponent } from '../services/whatsapp';
 import {
   swapVenueRatingUrl,
   swapTrackedLinks,
@@ -19,7 +18,6 @@ import { buildUnsubscribeUrl } from '../services/unsubscribe';
 import {
   openVenueMarketingGate,
   admitVenueMarketingMessage,
-  chargeVenueMarketingMessage,
   recordHeldVenueMarketingSend,
 } from '../services/venueMarketingCredits';
 import { SOCIAL_WIFI_WEBHOOK_SECRET, SOCIAL_WIFI_AP_MAP } from '../config/socialWifi';
@@ -227,24 +225,23 @@ async function scheduleSmsForVenue(
       continue;
     }
 
-    const messageSid = await scheduleSms(phone, finalContent, delayMinutes);
-    if (messageSid) {
-      console.log('[SOCIAL_WIFI/SMS] Scheduled msg %d for guest %s, sid=%s', i, wifiGuestId, messageSid);
-      await chargeVenueMarketingMessage(budget, {
-        sendId: mRef.id,
-        channel: 'sms',
-        cost: admission.cost,
-        smsContent: finalContent,
-      });
-      await mRef.set({
-        wifiEvent, channel: 'sms', accessPointId, wifiGuestId, messageSid,
-        to: phone, content: finalContent, messageIndex: i, delayMinutes,
-        sendAt: new Date(Date.now() + delayMinutes * 60 * 1000).toISOString(),
-        scheduledAt: FieldValue.serverTimestamp(), deliveryStatus: 'scheduled',
-        shortCodes, clickCount: 0, firstClickedAt: null, lastClickedAt: null,
-        firstVisitId: null, visitedAt: null, visitCount: 0, ratingId: null, ratedAt: null, rating: null,
-      }).catch((err) => console.error('[SOCIAL_WIFI/SMS] Marketing record error:', err));
-    }
+    // Twilio holds the delay; a failure is retried from the queue or written as failed.
+    await deliverVenueSend(
+      {
+        channel: 'sms', marketingDocId: mRef.id, venueId, tenantUserId: budget.tenantUserId, wifiGuestId,
+        to: phone, sendAtMs: Date.now() + delayMinutes * 60 * 1000, cost: admission.cost,
+        sms: { content: finalContent }, logTag: '[SOCIAL_WIFI/SMS]',
+      },
+      {
+        budget,
+        record: {
+          wifiEvent, channel: 'sms', accessPointId, wifiGuestId,
+          to: phone, content: finalContent, messageIndex: i, delayMinutes,
+          shortCodes, clickCount: 0, firstClickedAt: null, lastClickedAt: null,
+          firstVisitId: null, visitedAt: null, visitCount: 0, ratingId: null, ratedAt: null, rating: null,
+        },
+      },
+    );
   }
 }
 
@@ -335,33 +332,25 @@ async function scheduleWhatsAppForVenue(
       continue;
     }
 
-    const sendFn = async () => {
-      const wamid = await sendWhatsAppTemplate(phone, { templateName: msg.templateName, languageCode: msg.languageCode, components, delayMinutes });
-      if (wamid) {
-        console.log('[SOCIAL_WIFI/WA] Sent msg %d for guest %s, wamid=%s', i, wifiGuestId, wamid);
-        await chargeVenueMarketingMessage(budget, {
-          sendId: mRef.id,
-          channel: 'whatsapp',
-          cost: admission.cost,
-        });
-        await mRef.set({
-          wifiEvent, channel: 'whatsapp', accessPointId, wifiGuestId, wamid,
+    // Meta has no scheduling: a delayed message waits in the work queue (the
+    // adaptive-worker sends it), never in this process's memory.
+    await deliverVenueSend(
+      {
+        channel: 'whatsapp', marketingDocId: mRef.id, venueId, tenantUserId: budget.tenantUserId, wifiGuestId,
+        to: phone, sendAtMs: Date.now() + delayMinutes * 60 * 1000, cost: admission.cost,
+        whatsapp: { templateName: msg.templateName, languageCode: msg.languageCode, components }, logTag: '[SOCIAL_WIFI/WA]',
+      },
+      {
+        budget,
+        record: {
+          wifiEvent, channel: 'whatsapp', accessPointId, wifiGuestId,
           to: phone, templateName: msg.templateName, languageCode: msg.languageCode,
           messageIndex: i, delayMinutes,
-          sendAt: new Date(Date.now() + delayMinutes * 60 * 1000).toISOString(),
-          scheduledAt: FieldValue.serverTimestamp(), deliveryStatus: 'sent',
           shortCodes, clickCount: 0, firstClickedAt: null, lastClickedAt: null,
           firstVisitId: null, visitedAt: null, visitCount: 0, ratingId: null, ratedAt: null, rating: null,
-        }).catch((err) => console.error('[SOCIAL_WIFI/WA] Marketing record error:', err));
-      }
-    };
-
-    if (delayMinutes > 0) {
-      setTimeout(() => sendFn().catch((err) => console.error('[SOCIAL_WIFI/WA] Delayed send error:', err)), delayMinutes * 60 * 1000);
-      console.log('[SOCIAL_WIFI/WA] Queued msg %d for guest %s in %d min', i, wifiGuestId, delayMinutes);
-    } else {
-      await sendFn();
-    }
+        },
+      },
+    );
   }
 }
 
@@ -442,30 +431,25 @@ async function scheduleEmailForVenue(
       continue;
     }
 
-    const messageId = await sendEmail(
-      email,
-      finalSubject,
-      finalBody,
-      delayMinutes,
-      mergeCtx.unsubscribeUrl || undefined,
+    // Brevo holds the delay; a failure is retried from the queue or written as failed.
+    await deliverVenueSend(
+      {
+        channel: 'email', marketingDocId: mRef.id, venueId, tenantUserId: budget.tenantUserId, wifiGuestId,
+        to: email, sendAtMs: Date.now() + delayMinutes * 60 * 1000, cost: admission.cost,
+        email: { subject: finalSubject, body: finalBody, unsubscribeUrl: mergeCtx.unsubscribeUrl || undefined },
+        logTag: '[SOCIAL_WIFI/EMAIL]',
+      },
+      {
+        budget,
+        record: {
+          wifiEvent, channel: 'email', accessPointId, wifiGuestId,
+          to: email, subject: finalSubject, body: finalBody, messageIndex: i, delayMinutes,
+          shortCodes, clickCount: 0, firstClickedAt: null, lastClickedAt: null,
+          openCounted: false, openedAt: null, openCount: 0, lastOpenedAt: null,
+          firstVisitId: null, visitedAt: null, visitCount: 0, ratingId: null, ratedAt: null, rating: null,
+        },
+      },
     );
-    if (messageId) {
-      console.log('[SOCIAL_WIFI/EMAIL] Scheduled msg %d for guest %s, id=%s', i, wifiGuestId, messageId);
-      await chargeVenueMarketingMessage(budget, {
-        sendId: mRef.id,
-        channel: 'email',
-        cost: admission.cost,
-      });
-      await mRef.set({
-        wifiEvent, channel: 'email', accessPointId, wifiGuestId, messageId,
-        to: email, subject: finalSubject, body: finalBody, messageIndex: i, delayMinutes,
-        sendAt: new Date(Date.now() + delayMinutes * 60 * 1000).toISOString(),
-        scheduledAt: FieldValue.serverTimestamp(), deliveryStatus: 'scheduled',
-        shortCodes, clickCount: 0, firstClickedAt: null, lastClickedAt: null,
-        openCounted: false, openedAt: null, openCount: 0, lastOpenedAt: null,
-        firstVisitId: null, visitedAt: null, visitCount: 0, ratingId: null, ratedAt: null, rating: null,
-      }).catch((err) => console.error('[SOCIAL_WIFI/EMAIL] Marketing record error:', err));
-    }
   }
 }
 

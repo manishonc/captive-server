@@ -43,7 +43,9 @@ export type TaskKind =
   | 'erase_history'
   | 'erase_sweep'
   // The weekly numbers email to an account's owner (Monday 08:00 in the account's zone)
-  | 'weekly_email';
+  | 'weekly_email'
+  // Venue automation sends (services/venueSendQueue.ts): a delayed WhatsApp message, or a retry
+  | 'venue_send';
 
 export const TASK_SCHEMA_VERSION = 1;
 export const LEASE_MS = 2 * 60_000;
