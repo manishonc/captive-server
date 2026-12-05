@@ -164,6 +164,8 @@ const AI_PACKAGES = [
 const isAiPackage = (f: string) => !f.startsWith(SRC) && AI_PACKAGES.some((p) => (p.endsWith('/') ? f.startsWith(p) : f === p || f.startsWith(`${p}/`)));
 const isAnthropicSdk = (f: string) => f === '@anthropic-ai/sdk' || f.startsWith('@anthropic-ai/sdk/');
 
+/** The website help chat's model call: the API process's only way to a model. */
+const VISITOR_CHAT_MODEL = src('chat/visitorChatModel.ts');
 const MODEL_CODE = ['adaptive/brain/modelClient.ts', 'adaptive/brain/run.ts', 'adaptive/brain/lane.ts', 'adaptive/brain/sandboxModel.ts'].map(src);
 const SENDING = [
   'adaptive/engine/sendPath.ts',
@@ -311,8 +313,11 @@ test('the worker reaches the model client and the SDK (the walk works)', () => {
   assert([...r].some(isAnthropicSdk), 'worker → the SDK');
 });
 
-test('the API process never loads an AI SDK or the code that calls a model', () => {
-  const r = reach(src('server.ts'));
+test('the API process never loads an AI SDK or the code that calls a model (the website chat aside)', () => {
+  // The one exception: the website help chat (chat/visitorChatModel.ts, its own key). The walk
+  // stops there; the next test pins what that file may load.
+  const r = reach(src('server.ts'), new Set([VISITOR_CHAT_MODEL]));
+  assert(r.has(VISITOR_CHAT_MODEL), 'the website chat is mounted (the exception is real)');
   const sdk = [...r].filter(isAiPackage);
   assert(!sdk.length, `server.ts reaches ${sdk.join(', ')}`);
   const model = MODEL_CODE.filter((f) => r.has(f));
@@ -321,11 +326,22 @@ test('the API process never loads an AI SDK or the code that calls a model', () 
   assert(r.has(src('adaptive/service/agentsAdmin.ts')), 'the admin AI routes are in the API');
 });
 
-test('only brain/modelClient.ts imports an AI SDK, and only the Anthropic one', () => {
-  const importers = allFiles(SRC).filter((f) => importsOf(f).specs.some((s) => isAiPackage(s)));
-  assert(importers.length === 1 && importers[0] === src('adaptive/brain/modelClient.ts'), `importers: ${importers.map(rel).join(', ')}`);
-  const other = importsOf(importers[0]).specs.filter((s) => isAiPackage(s) && !isAnthropicSdk(s));
-  assert(!other.length, `another provider: ${other.join(', ')}`);
+test('only brain/modelClient.ts and the website chat import an AI SDK, and only the Anthropic one', () => {
+  const importers = allFiles(SRC).filter((f) => importsOf(f).specs.some((s) => isAiPackage(s))).sort();
+  const expected = [src('adaptive/brain/modelClient.ts'), VISITOR_CHAT_MODEL].sort();
+  assert(importers.join('|') === expected.join('|'), `importers: ${importers.map(rel).join(', ')}`);
+  for (const f of importers) {
+    const other = importsOf(f).specs.filter((s) => isAiPackage(s) && !isAnthropicSdk(s));
+    assert(!other.length, `another provider in ${rel(f)}: ${other.join(', ')}`);
+  }
+});
+
+test('the website chat model call reaches only the SDK and the chat rules (no Firestore, no sending, no adaptive code)', () => {
+  const r = [...reach(VISITOR_CHAT_MODEL)].filter((f) => f !== VISITOR_CHAT_MODEL);
+  const allowed = new Set([src('chat/visitorChatCore.ts'), src('services/publicPricing.ts'), src('adaptive/core/money.ts')]);
+  const bad = r.filter((f) => (f.startsWith(SRC) ? !allowed.has(f) : !isAnthropicSdk(f)));
+  assert(!bad.length, `chat model reaches ${bad.map(rel).join(', ')}`);
+  assert(r.some(isAnthropicSdk), 'the chat reaches the SDK (the walk works)');
 });
 
 test('the AI code reaches only its allowlist (a new file is a decision, not an accident)', () => {
