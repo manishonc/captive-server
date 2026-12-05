@@ -66,6 +66,36 @@ export async function sendEmail(
   return result.messageId ?? null;
 }
 
+/** True when Brevo can send (both the key and the sender are set). */
+export function emailConfigured(): boolean {
+  return Boolean(apiKey && senderEmail);
+}
+
+/**
+ * An internal email to the HeidiFi team (not a guest, not marketing), sent now, with a reply-to
+ * so the team answers the person it is about directly. Throws when Brevo refuses it.
+ */
+export async function sendTeamEmail(opts: {
+  to: string;
+  subject: string;
+  html: string;
+  replyTo?: { email: string; name?: string };
+}): Promise<string | null> {
+  if (!apiKey || !senderEmail) {
+    console.warn('[BREVO] Skipping team email: BREVO_API_KEY or BREVO_SENDER_EMAIL not set');
+    return null;
+  }
+  const client = new BrevoClient(apiBaseUrl ? { apiKey, baseUrl: apiBaseUrl } : { apiKey });
+  const result = await client.transactionalEmails.sendTransacEmail({
+    to: [{ email: opts.to }],
+    sender: { email: senderEmail, name: senderName },
+    subject: opts.subject,
+    htmlContent: opts.html,
+    ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
+  });
+  return result.messageId ?? null;
+}
+
 /**
  * Best-effort mirror of an unsubscribe to Brevo's contact blocklist (so Brevo
  * also suppresses the address). Firestore's `unsubscribed` flag remains the
