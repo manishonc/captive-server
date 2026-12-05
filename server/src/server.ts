@@ -13,6 +13,7 @@ import unsubscribeRoutes from './routes/unsubscribe';
 import internalRoutes from './routes/internal';
 import verifyRoutes from './routes/verify';
 import publicPricingRoutes from './routes/publicPricing';
+import publicChatRoutes from './routes/publicChat';
 import { startApMonitor } from './jobs/apMonitor';
 import { startCampaignScheduler } from './jobs/campaignScheduler';
 import { startSubscriptionExpirySweep } from './jobs/subscriptionExpiry';
@@ -56,6 +57,8 @@ app.use('/verify', verifyRoutes);
 app.use('/adoption', adoptionRoutes);
 // Public, unauthenticated pricing feed for the marketing site (api.heidifi.ai).
 app.use('/public', publicPricingRoutes);
+// The website help chat (Claude Haiku, own key; see chat/visitorChatModel.ts).
+app.use('/public', publicChatRoutes);
 
 app.get('/health', (_req: Request, res: Response) => {
   res.json({ status: 'ok' });
