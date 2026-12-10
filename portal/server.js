@@ -3,6 +3,7 @@ const bodyParser = require('body-parser');
 const path = require('path');
 const ejs = require('ejs');
 const crypto = require('crypto');
+const { checkPhone } = require('./phone-check');
 
 const app = express();
 const PORT = parseInt(process.env.PORT || '3000', 10);
@@ -329,6 +330,41 @@ app.post('/api/connected-form', (req, res) => proxyPost('/connected-form', req, 
 // preview, so the CMS splash preview can never spend an SMS/WhatsApp credit.
 app.post('/api/verify/send', (req, res) => proxyPost('/verify/send', req, res, 'VERIFY SEND'));
 app.post('/api/verify/check', (req, res) => proxyPost('/verify/check', req, res, 'VERIFY CHECK'));
+
+// POST /api/phone-check — does the typed number fit the flag? (#434, see
+// phone-check.js). Answered here, not by the backend: it needs no data, only
+// libphonenumber. A miss tries every country (a few ms of CPU), so it is capped
+// per address; past the cap, and on any error, the answer is "unchecked", which
+// the page treats as a pass. The number is never logged.
+const phoneCheckHits = new Map();
+const PHONE_CHECK_WINDOW_MS = 60_000;
+// Every guest at a venue shares its address, so this is per venue, not per guest.
+const PHONE_CHECK_MAX_PER_WINDOW = 60;
+
+function phoneCheckLimited(key, now = Date.now()) {
+  if (phoneCheckHits.size > 5000) {
+    for (const [k, times] of phoneCheckHits) {
+      if (times.every((t) => now - t >= PHONE_CHECK_WINDOW_MS)) phoneCheckHits.delete(k);
+    }
+  }
+  const hits = (phoneCheckHits.get(key) || []).filter((t) => now - t < PHONE_CHECK_WINDOW_MS);
+  const limited = hits.length >= PHONE_CHECK_MAX_PER_WINDOW;
+  if (!limited) hits.push(now);
+  phoneCheckHits.set(key, hits);
+  return limited;
+}
+
+app.post('/api/phone-check', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const guestIp = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || '';
+  if (phoneCheckLimited(guestIp)) return res.json({ valid: true, unchecked: true });
+  try {
+    return res.json(checkPhone(req.body));
+  } catch (err) {
+    console.error('[PHONE CHECK ERROR]', err && err.name);
+    return res.json({ valid: true, unchecked: true });
+  }
+});
 
 function escapeHtml(value) {
   return String(value ?? '')
