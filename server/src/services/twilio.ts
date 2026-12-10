@@ -1,4 +1,5 @@
 import twilio from 'twilio';
+import { toSendableE164 } from './phone';
 
 const accountSid = process.env.TWILIO_ACCOUNT_SID;
 const authToken = process.env.TWILIO_AUTH_TOKEN;
@@ -12,14 +13,13 @@ const TWILIO_MIN_SCHEDULE_MINUTES = 15;
 const TWILIO_MAX_SCHEDULE_MINUTES = 35 * 24 * 60;
 
 /**
- * Combines phoneCountryCode and phone into E.164 format.
- * Returns null if the result is invalid.
+ * Combines phoneCountryCode and phone into E.164 format, or null when it can't.
+ * Delegates to toSendableE164 in phone.ts: a typed "+" or "00" wins over the
+ * country code, and one trunk "0" is dropped ("079 123 45 67" on +41 →
+ * +41791234567). The old version glued the code onto whatever was typed.
  */
 export function toE164(phoneCountryCode: string, phone: string): string | null {
-  const code = (phoneCountryCode || '').trim().replace(/^\+/, '') || '';
-  const num = (phone || '').replace(/\D/g, '');
-  if (!num || num.length < 6) return null;
-  return `+${code}${num}`;
+  return toSendableE164(phoneCountryCode, phone);
 }
 
 /**

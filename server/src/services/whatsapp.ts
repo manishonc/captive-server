@@ -6,6 +6,8 @@
  *   WHATSAPP_ACCESS_TOKEN     — permanent System User token from Meta Business Settings
  */
 
+import { toSendableE164 } from './phone';
+
 const PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID;
 const ACCESS_TOKEN = process.env.WHATSAPP_ACCESS_TOKEN;
 const API_VERSION = 'v19.0';
@@ -120,12 +122,12 @@ export async function sendWhatsAppText(to: string, text: string): Promise<string
 }
 
 /**
- * Converts a phone + country code into E.164 format for WhatsApp.
+ * Combines phoneCountryCode and phone into E.164 format, or null when it can't.
+ * Delegates to toSendableE164 in phone.ts: a typed "+" or "00" wins over the
+ * country code, and one trunk "0" is dropped ("079 123 45 67" on +41 →
+ * +41791234567). The old version glued the code onto whatever was typed.
  * WhatsApp numbers must NOT include the "whatsapp:" prefix — just plain E.164.
  */
 export function toE164(phoneCountryCode: string, phone: string): string | null {
-  const code = (phoneCountryCode || '').trim().replace(/^\+/, '') || '';
-  const num = (phone || '').replace(/\D/g, '');
-  if (!num || num.length < 6) return null;
-  return `+${code}${num}`;
+  return toSendableE164(phoneCountryCode, phone);
 }

@@ -7,19 +7,28 @@
  *   "07911 123456"   + "+44"  ->  +4407911123456   (trunk 0 never stripped)
  *   "+447911123456"  + "+44"  ->  +44447911123456  (country code doubled)
  *
- * Marketing tolerates that because a bad number just fails silently in the
- * background. OTP does not: the guest sits on the verify step waiting for a
- * message that can never arrive, and cannot get online. So this module is
- * stricter, and returns null rather than guessing.
+ * OTP was the first caller that could not live with that: the guest sits on the
+ * verify step waiting for a message that can never arrive, and cannot get
+ * online. So this module is strict, and returns null rather than guessing.
  *
- * The legacy `toE164`s are intentionally left alone — changing them alters
- * delivery for existing marketing sends and belongs in its own commit.
+ * The welcome texts and campaigns now go through it too: the `toE164`s in
+ * twilio.ts and whatsapp.ts delegate to `toSendableE164` below, so a guest's
+ * marketing messages go to the same number their verification code went to.
  */
 
 /** E.164 permits at most 15 digits including the country code. */
 const MAX_E164_DIGITS = 15;
 /** Shortest plausible full international number (e.g. Niue, +683 XXXX). */
 const MIN_E164_DIGITS = 7;
+
+/**
+ * Calling codes whose numbers keep their leading 0, because there is no trunk
+ * prefix to drop: mobile numbers in Côte d'Ivoire (+225 07…), Burkina Faso,
+ * Benin, Gabon, Congo and Tajikistan start with 0, and so do landlines in Italy
+ * (+39 06…) and San Marino. Found by testing libphonenumber's metadata for
+ * national numbers that may start with 0.
+ */
+const KEEPS_LEADING_ZERO = new Set(['39', '225', '226', '229', '241', '242', '378', '992']);
 
 function digitsOf(value: string): string {
   return String(value || '').replace(/\D/g, '');
@@ -40,6 +49,8 @@ function finalize(digits: string): string | null {
  *      says +44 must not produce "+4441 79…")
  *   2. the guest typed a leading "00" -> international access prefix, same thing
  *   3. otherwise                      -> strip one national trunk "0", prepend cc
+ *      (not for the calling codes in KEEPS_LEADING_ZERO, where the 0 is part of
+ *      the number)
  *
  * A number that duplicates its own country code without a "+" (cc "+41", typed
  * "41791234567") is NOT special-cased: "41…" is a legitimate national number in
@@ -60,10 +71,25 @@ export function normalizeE164(phoneCountryCode: string, phone: string): string |
   // country. Guessing here is how an OTP silently goes to the wrong number.
   if (!cc) return null;
 
-  const national = typed.startsWith('0') ? typed.slice(1) : typed;
+  const national = typed.startsWith('0') && !KEEPS_LEADING_ZERO.has(cc) ? typed.slice(1) : typed;
   if (!national) return null;
 
   return finalize(cc + national);
+}
+
+/**
+ * The number an SMS or WhatsApp message goes to. Same rules as normalizeE164,
+ * plus the one reading the old helper allowed: with no country code saved, the
+ * digits are taken as a full international number ("41791234567"), so contacts
+ * saved that way keep getting their messages. Digits that start with 0 can't
+ * be one, and get null instead of a text that is bound to fail.
+ */
+export function toSendableE164(phoneCountryCode: string, phone: string): string | null {
+  const strict = normalizeE164(phoneCountryCode, phone);
+  if (strict || digitsOf(phoneCountryCode)) return strict;
+  const typed = digitsOf(phone);
+  if (!typed || typed.startsWith('0')) return null;
+  return finalize(typed);
 }
 
 /**
