@@ -716,11 +716,21 @@ function applyLoginPage(cfg) {
       if (el.dataset.origPlaceholder === undefined) {
         el.dataset.origPlaceholder = el.getAttribute('placeholder') || '';
       }
-      var fallbackPlaceholder = (ACTIVE_LANG === 'en')
-        ? el.dataset.origPlaceholder
-        : t('field.' + id + '.placeholder');
-      var placeholder = f.placeholder || fallbackPlaceholder;
-      if (placeholder) el.setAttribute('placeholder', placeholder);
+      if (id === 'phone') {
+        // The phone example follows the flag, not the language (#434), and
+        // country-selector.js sets it. The venue's own placeholder still wins.
+        // On the first paint that script has not loaded yet, so the template's
+        // Swiss example stands until it does.
+        el.dataset.customPlaceholder = f.placeholder ? '1' : '';
+        if (f.placeholder) el.setAttribute('placeholder', f.placeholder);
+        else if (typeof refreshPhonePlaceholder === 'function') refreshPhonePlaceholder();
+      } else {
+        var fallbackPlaceholder = (ACTIVE_LANG === 'en')
+          ? el.dataset.origPlaceholder
+          : t('field.' + id + '.placeholder');
+        var placeholder = f.placeholder || fallbackPlaceholder;
+        if (placeholder) el.setAttribute('placeholder', placeholder);
+      }
     }
   });
 

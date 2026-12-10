@@ -39,7 +39,6 @@
       'field.firstName.placeholder': 'Jane',
       'field.lastName.placeholder': 'Smith',
       'field.email.placeholder': 'jane@example.com',
-      'field.phone.placeholder': '7911 123456',
       'field.birthdayMonth.label': 'Birthday month',
       'field.birthdayMonth.placeholder': 'Select a month',
       'field.friendCode.label': 'Code from a friend (optional)',
@@ -141,6 +140,12 @@
       'country.search': 'Search country…',
       'country.noResults': 'No results',
 
+      // Number check on Continue (#434). {0} is a flag and dial code: "🇨🇭 +41".
+      'phone.check.invalid': "This doesn't look like a {0} mobile number. Check it, or pick your country.",
+      'phone.check.again': "If it's right, tap the button again.",
+      'phone.check.use': 'Use {0}',
+      'phone.check.example': "That's the example number. Please enter your own.",
+
       // Language selector
       'lang.label': 'Language',
 
@@ -177,7 +182,6 @@
       'field.firstName.placeholder': 'Anna',
       'field.lastName.placeholder': 'Müller',
       'field.email.placeholder': 'anna@beispiel.ch',
-      'field.phone.placeholder': '79 123 45 67',
       'field.birthdayMonth.label': 'Geburtsmonat',
       'field.birthdayMonth.placeholder': 'Monat wählen',
       'field.friendCode.label': 'Code von Freunden (optional)',
@@ -267,6 +271,10 @@
 
       'country.search': 'Land suchen…',
       'country.noResults': 'Keine Ergebnisse',
+      'phone.check.invalid': 'Das sieht nicht nach einer Mobilnummer für {0} aus. Bitte prüfen Sie die Nummer oder wählen Sie Ihr Land.',
+      'phone.check.again': 'Wenn sie stimmt, tippen Sie noch einmal auf die Schaltfläche.',
+      'phone.check.use': '{0} verwenden',
+      'phone.check.example': 'Das ist die Beispielnummer. Bitte geben Sie Ihre eigene Nummer ein.',
 
       'lang.label': 'Sprache',
 
@@ -287,7 +295,6 @@
       'field.firstName.placeholder': 'Giulia',
       'field.lastName.placeholder': 'Rossi',
       'field.email.placeholder': 'giulia@esempio.ch',
-      'field.phone.placeholder': '79 123 45 67',
       'field.birthdayMonth.label': 'Mese di nascita',
       'field.birthdayMonth.placeholder': 'Scegli il mese',
       'field.friendCode.label': 'Codice di un amico (facoltativo)',
@@ -377,6 +384,10 @@
 
       'country.search': 'Cerca paese…',
       'country.noResults': 'Nessun risultato',
+      'phone.check.invalid': 'Non sembra un numero di cellulare {0}. Controllalo o scegli il tuo paese.',
+      'phone.check.again': 'Se è corretto, tocca di nuovo il pulsante.',
+      'phone.check.use': 'Usa {0}',
+      'phone.check.example': 'Questo è il numero di esempio. Inserisci il tuo numero.',
 
       'lang.label': 'Lingua',
 
@@ -397,7 +408,6 @@
       'field.firstName.placeholder': 'Marie',
       'field.lastName.placeholder': 'Dupont',
       'field.email.placeholder': 'marie@exemple.ch',
-      'field.phone.placeholder': '79 123 45 67',
       'field.birthdayMonth.label': 'Mois de naissance',
       'field.birthdayMonth.placeholder': 'Choisir le mois',
       'field.friendCode.label': "Code d'un ami (facultatif)",
@@ -487,6 +497,10 @@
 
       'country.search': 'Rechercher un pays…',
       'country.noResults': 'Aucun résultat',
+      'phone.check.invalid': 'Ce numéro ne ressemble pas à un numéro de mobile {0}. Vérifiez-le ou choisissez votre pays.',
+      'phone.check.again': "S'il est correct, appuyez de nouveau sur le bouton.",
+      'phone.check.use': 'Utiliser {0}',
+      'phone.check.example': "C'est le numéro d'exemple. Veuillez saisir votre propre numéro.",
 
       'lang.label': 'Langue',
 

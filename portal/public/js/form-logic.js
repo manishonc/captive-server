@@ -83,7 +83,10 @@ function fieldErrorMsg(id) {
   return t('error.' + id);
 }
 
-function goToConsent() {
+async function goToConsent() {
+  // A tap while the number check is out would start a second check and could
+  // run the transition twice.
+  if (_phoneCheck.busy) return;
   var lp  = normalizeLoginPage(CONFIG);
   var err = document.getElementById('step1Error');
 
@@ -118,6 +121,13 @@ function goToConsent() {
   }
   err.style.display = 'none';
 
+  // Only awaited when there is a number to check, so a form without one moves
+  // on in the same tick, as it always has.
+  var phoneEl = document.getElementById('phone');
+  if (lp.fields.phone.enabled && phoneEl && phoneEl.value.trim()) {
+    if (!(await checkPhoneNumber(phoneEl, err))) return;
+  }
+
   if (!CONFIG.showMarketingOptIn) {
     submitConsent(false);
     return;
@@ -129,7 +139,163 @@ function goToConsent() {
 
 function showErr(el, msg) {
   el.textContent = msg;
+  el.removeAttribute('data-phone-check');
   el.style.display = 'block';
+}
+
+// ── 3b. Number check on Continue (#434) ───────────────────────────────────
+// The portal server checks that the number is a mobile number for the flag's
+// country (POST /api/phone-check: libphonenumber, nothing logged). When it
+// isn't, the guest sees why, plus a one-tap switch when one likely country
+// fits (from the digits and the phone's language setting). Tapping Continue
+// again with the same number lets it through, because the library can be
+// behind a new number range; the example number never gets through. No answer
+// within 3 s, or any error, also lets the guest through: the check must never
+// cost anyone their Wi-Fi.
+var PHONE_CHECK_TIMEOUT_MS = 3000;
+var _phoneCheck = { busy: false, keep: null };
+
+function phoneDigits(value) {
+  return String(value || '').replace(/\D/g, '');
+}
+
+function browserLangs() {
+  var langs = [];
+  try {
+    if (navigator.languages && navigator.languages.length) langs = Array.prototype.slice.call(navigator.languages, 0, 10);
+    else if (navigator.language) langs = [navigator.language];
+  } catch (e) {}
+  return langs.filter(function (l) { return typeof l === 'string' && l.length <= 35; });
+}
+
+// Resolves to the server's verdict, or null for "no verdict" (fail open).
+function requestPhoneCheck(phone, country) {
+  return new Promise(function (resolve) {
+    var settled = false;
+    var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+    var timer = setTimeout(function () { finish(null); if (ctl) ctl.abort(); }, PHONE_CHECK_TIMEOUT_MS);
+    function finish(value) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    }
+    try {
+      fetch('/api/phone-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: phone, country: country, langs: browserLangs() }),
+        signal: ctl ? ctl.signal : undefined,
+      })
+        .then(function (res) { return res && res.ok ? res.json() : null; })
+        .then(function (data) { finish(data && typeof data.valid === 'boolean' ? data : null); })
+        .catch(function () { finish(null); });
+    } catch (e) {
+      finish(null);
+    }
+  });
+}
+
+function phoneCountryLabel(code) {
+  var c = (typeof COUNTRY_BY_CODE !== 'undefined') ? COUNTRY_BY_CODE[code] : null;
+  if (c) return toFlag(c.code) + ' ' + c.dial;
+  var dial = document.getElementById('selectedCode');
+  return dial ? dial.textContent : '';
+}
+
+// Puts the country and the number the way the server read them: "+91 98765
+// 43210" typed under +41 becomes 🇮🇳 +91 with "98765 43210" in the box.
+function applyPhoneFix(input, fix) {
+  if (!fix) return;
+  if (fix.country && typeof setPhoneCountry === 'function' && fix.country !== phoneCountry()) {
+    setPhoneCountry(fix.country);
+  }
+  if (typeof fix.national === 'string' && fix.national && fix.national !== input.value.trim()) {
+    input.value = fix.national;
+  }
+}
+
+function clearPhoneCheckError() {
+  var err = document.getElementById('step1Error');
+  if (!err || err.getAttribute('data-phone-check') !== '1') return;
+  err.removeAttribute('data-phone-check');
+  err.textContent = '';
+  err.style.display = 'none';
+}
+
+function showPhoneCheckError(err, message, opts) {
+  opts = opts || {};
+  showErr(err, message);
+  err.setAttribute('data-phone-check', '1');
+  if (opts.hint) {
+    var hint = document.createElement('span');
+    hint.style.cssText = 'display:block;margin-top:4px;opacity:.85';
+    hint.textContent = opts.hint;
+    err.appendChild(hint);
+  }
+  var s = opts.suggest;
+  if (s && s.country && typeof COUNTRY_BY_CODE !== 'undefined' && COUNTRY_BY_CODE[s.country]) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'hf-phone-suggest';
+    // Inherits the template's error colour and font, so it fits all 33 designs.
+    btn.style.cssText = 'display:inline-block;margin-top:8px;padding:6px 14px;border:1px solid currentColor;' +
+      'border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer';
+    btn.textContent = t('phone.check.use', phoneCountryLabel(s.country));
+    btn.addEventListener('click', function () {
+      applyPhoneFix(opts.input, s);
+      clearPhoneCheckError();
+      goToConsent();
+    });
+    err.appendChild(btn);
+  }
+}
+
+// true = go on, false = an error is showing.
+async function checkPhoneNumber(input, err) {
+  var country = (typeof phoneCountry === 'function') ? phoneCountry() : '';
+  var value = input.value.trim();
+  var digits = phoneDigits(value);
+
+  // The example in the box is never the guest's number. This also catches a
+  // venue's own placeholder, which the server can't know about.
+  var shown = phoneDigits(input.getAttribute('placeholder'));
+  if (shown.length >= 6 && digits === shown) {
+    showPhoneCheckError(err, t('phone.check.example'));
+    return false;
+  }
+
+  // Second tap with the same number and flag: the guest stands by it.
+  var key = country + ':' + digits;
+  if (_phoneCheck.keep === key) return true;
+
+  var btn = document.getElementById('btnNext');
+  _phoneCheck.busy = true;
+  if (btn) btn.disabled = true;
+  var verdict;
+  try {
+    verdict = await requestPhoneCheck(value, country);
+  } finally {
+    _phoneCheck.busy = false;
+    if (btn) btn.disabled = false;
+  }
+
+  if (!verdict) return true;
+  if (verdict.valid) {
+    applyPhoneFix(input, verdict);
+    return true;
+  }
+  if (verdict.reason === 'example') {
+    showPhoneCheckError(err, t('phone.check.example'));
+    return false;
+  }
+  _phoneCheck.keep = key;
+  showPhoneCheckError(err, t('phone.check.invalid', phoneCountryLabel(country)), {
+    hint: t('phone.check.again'),
+    suggest: verdict.suggest,
+    input: input,
+  });
+  return false;
 }
 
 // Allow Enter key on step 1 inputs to advance

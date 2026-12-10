@@ -7,7 +7,7 @@ import { deliverVenueSend } from '../services/venueSendQueue';
 import { toE164 as toE164WA, WhatsAppTemplateComponent } from '../services/whatsapp';
 import { swapVenueRatingUrl, swapTrackedLinks, createShortLink, VISITOR_BASE_URL, ShortLinkContext } from '../services/shortlinks';
 import { authorizeGuest as unifiAuthorizeGuest, effectiveControllerUrl } from '../services/unifi';
-import { getVenueName } from '../services/venue';
+import { getVenueName, getVenuePhoneCountry } from '../services/venue';
 import { recordDeviceIdentity } from '../services/deviceRegistry';
 import { normalizeLanguage, resolveVariant } from '../services/guestLanguage';
 import { reviewAskGate } from '../services/venueReviewAsk';
@@ -1033,6 +1033,7 @@ router.get('/splash-config', async (req: Request, res: Response) => {
       if (draft) {
         const config = buildEffectiveConfig(draft.config);
         config.scopeKey = scopeKeyFor({ venueId: draft.venueId, accessPointId: null });
+        config.phoneCountry = await getVenuePhoneCountry(draft.venueId);
         config.isDraft = true;
         return res.json({ success: true, config });
       }
@@ -1070,13 +1071,19 @@ async function loadSavedSplashConfig(apmac: string): Promise<Record<string, unkn
   const ap = apSnap.docs[0].data();
   const configId = `venue_${ap.venueId}`;
 
-  const configDoc = await db.collection('CaptivePortal_SplashScreenConfig').doc(configId).get();
   // PR A7: the "Code from a friend" field shows while the venue runs Bring a friend.
-  const referral = { enabled: ap.venueId ? await referralOpenAt(ap.venueId) : false };
-  if (!configDoc.exists) return { success: true, config: { ...SPLASH_DEFAULTS, referral } };
+  // phoneCountry: the flag the phone box opens on, the venue's own country (#434).
+  const [configDoc, referralOpen, phoneCountry] = await Promise.all([
+    db.collection('CaptivePortal_SplashScreenConfig').doc(configId).get(),
+    ap.venueId ? referralOpenAt(ap.venueId) : Promise.resolve(false),
+    getVenuePhoneCountry(ap.venueId),
+  ]);
+  const referral = { enabled: referralOpen };
+  if (!configDoc.exists) return { success: true, config: { ...SPLASH_DEFAULTS, referral, phoneCountry } };
 
   const config = buildEffectiveConfig(configDoc.data() || {});
   config.referral = referral;
+  config.phoneCountry = phoneCountry;
   // The portal validates verification tokens locally on the Aruba /submit path
   // (no backend round trip on the critical path). It needs the venue identity
   // to reject a token minted at a different venue — not secret, venueId is

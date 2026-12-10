@@ -154,7 +154,7 @@ the PORTAL_CONFIG block to prevent config.js from painting a white body over it:
   <input type="hidden" id="f_lastName"         name="lastName">
   <input type="hidden" id="f_email"            name="email">
   <input type="hidden" id="f_phone"            name="phone">
-  <input type="hidden" id="f_phoneCountryCode" name="phoneCountryCode" value="+44">
+  <input type="hidden" id="f_phoneCountryCode" name="phoneCountryCode" value="+41">
   <input type="hidden" id="f_mac"              name="mac">
   <input type="hidden" id="f_ip"               name="ip">
   <input type="hidden" id="f_url"              name="url">
@@ -199,8 +199,8 @@ The phone field must use this exact structure (IDs are referenced by `country-se
 <div class="phone-wrap" id="phoneWrapper">
   <button type="button" class="country-btn" id="countryBtn"
           aria-haspopup="listbox" aria-expanded="false">
-    <span id="selectedFlag">🇬🇧</span>
-    <span id="selectedCode">+44</span>
+    <span id="selectedFlag">🇨🇭</span>
+    <span id="selectedCode">+41</span>
     <span class="caret">▼</span>
   </button>
   <div id="countryDropdown" class="country-dropdown" role="listbox">
@@ -208,7 +208,7 @@ The phone field must use this exact structure (IDs are referenced by `country-se
            placeholder="Search country…" autocomplete="off">
     <div id="countryList" class="country-list"></div>
   </div>
-  <input type="tel" id="phone" placeholder="7911 123456" autocomplete="tel-national">
+  <input type="tel" id="phone" placeholder="78 123 45 67" autocomplete="tel-national">
 </div>
 ```
 

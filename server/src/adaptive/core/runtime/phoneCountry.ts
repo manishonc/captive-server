@@ -71,6 +71,19 @@ export function phoneCountry(e164: string | null | undefined): CountryInfo | nul
   return best;
 }
 
+/**
+ * The reverse, for single-zone countries: 'Europe/Zurich' → 'CH'. A zone the
+ * table doesn't name (or a country with several zones) → null. Used to guess a
+ * venue's country from its time zone.
+ */
+const COUNTRY_BY_ZONE = new Map<string, string>(
+  PREFIXES.filter(([, info]) => info.tz).map(([, info]) => [info.tz as string, info.country]),
+);
+
+export function countryForTimeZone(tz: string | null | undefined): string | null {
+  return (tz && COUNTRY_BY_ZONE.get(tz)) || null;
+}
+
 /** Default SMS allow-list (PRD rule 4); the platform can change it in AdaptiveConfig. */
 export const DEFAULT_SMS_COUNTRIES = ['CH', 'LI', 'DE', 'AT', 'FR', 'IT'];
 
