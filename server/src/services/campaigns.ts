@@ -80,6 +80,7 @@ import {
   UNKNOWN_LANGUAGE,
 } from './guestLanguage';
 import { ensureSmsOptOutSuffix, smsBillingText, smsSegmentsFor, smsTextLanguage } from './smsBilling';
+import { guestCallingCode, matchesCountryFilter, readCountryFilter, type CountryFilter } from './guestCountry';
 
 const CAMPAIGNS = 'CaptivePortal_Campaigns';
 const CAMPAIGN_SENDS = 'CaptivePortal_CampaignSends';
@@ -135,6 +136,13 @@ interface CampaignSegment {
    * audience.
    */
   language?: string;
+  /**
+   * Optional country targeting (#443): calling codes to include or exclude,
+   * read by services/guestCountry.ts. Absent means every country. With it on,
+   * guests with no country on file (today: no usable phone number) are left
+   * out in both modes.
+   */
+  country?: CountryFilter;
 }
 
 interface CampaignTrigger {
@@ -269,6 +277,7 @@ export async function materializeAudience(campaign: CampaignDoc): Promise<Audien
   const before = segment.signedUpBefore ? new Date(segment.signedUpBefore).getTime() : null;
   const wantEntityType = segment.entityType || null;
   const wantLanguage = segment.language || null;
+  const wantCountry = readCountryFilter(segment.country);
 
   const out: AudienceMember[] = [];
   const seen = new Set<string>();
@@ -286,6 +295,7 @@ export async function materializeAudience(campaign: CampaignDoc): Promise<Audien
         if (!hasMarketingConsent(u)) return;
         if (wantEntityType && u.entityType !== wantEntityType) return;
         if (wantLanguage && !matchesLanguageFilter(u.language, wantLanguage)) return;
+        if (wantCountry && !matchesCountryFilter(guestCallingCode(u), wantCountry)) return;
         const rawCreated = u.createdAt || u.timestamp;
         const createdMs = rawCreated ? new Date(rawCreated?.toDate ? rawCreated.toDate() : rawCreated).getTime() : NaN;
         if (after !== null || before !== null) {
@@ -2110,6 +2120,8 @@ export async function fireAutomationsForGuest(
     // materializeAudience — without this a language-targeted automation would
     // fire for every guest.
     if (seg.language && !matchesLanguageFilter(member.language, seg.language)) continue;
+    // Same for the country: the guest's number as this firing would text it.
+    if (seg.country && !matchesCountryFilter(guestCallingCode(member), seg.country)) continue;
 
     const messages = (campaign.messages || []).filter((m) => campaign.channels.includes(m.channel));
 

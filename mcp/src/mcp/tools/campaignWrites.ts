@@ -106,6 +106,20 @@ const segmentShape = z
         + 'Omit to reach every language — prefer per-message `translations` over separate '
         + 'campaigns unless the content genuinely differs per language.',
       ),
+    country: z
+      .object({
+        mode: z.enum(['include', 'exclude']),
+        callingCodes: z.array(z.string()),
+      })
+      .optional()
+      .describe(
+        'Send only to guests from these countries ("include") or to everyone except them '
+        + '("exclude"). A guest\'s country is the calling code of their phone number, written '
+        + 'without the "+": "41" Switzerland, "49" Germany, "91" India, "1" US/Canada. '
+        + 'While this is set, guests with no phone number on file are left out in both modes. '
+        + 'Each channel still uses what the guest has: email goes to their email. '
+        + 'Omit to reach every country. Check the numbers with preview_audience first.',
+      ),
   })
   .passthrough();
 
