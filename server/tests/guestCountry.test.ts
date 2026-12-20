@@ -14,7 +14,7 @@
  *   - the code list is the portal's generated country table, and the MCP copy
  *     (mcp/src/guestCountry.ts) gives the same answers as this one
  *
- * The cms keeps a third copy (app/api/captive-portal/_lib/guest-country.js)
+ * The cms keeps a third copy (cms/lib/guest-country.js)
  * with the same GUESTS table in its own suite.
  */
 

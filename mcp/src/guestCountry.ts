@@ -5,7 +5,8 @@
  * which is the authority: it decides who actually gets a message) and with
  * server/src/services/phone.ts toSendableE164 below. The MCP builds from its
  * own folder, so it cannot import them. server/tests/guestCountry.test.ts runs
- * both copies over the same numbers and fails when they disagree.
+ * both copies over the same numbers and fails when they disagree. The cms keeps
+ * a third copy in cms/lib/guest-country.js.
  *
  * A guest's country is the calling code of the number a text to them would go
  * to, so a "+91" the guest typed wins over a "+41" left in the splash picker.

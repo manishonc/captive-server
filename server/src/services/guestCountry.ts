@@ -23,7 +23,7 @@
  * import from the others:
  *   - captive-server/server/src/services/guestCountry.ts  (this file: send engine)
  *   - captive-server/mcp/src/guestCountry.ts               (AI tools)
- *   - cms/app/api/captive-portal/_lib/guest-country.js     (dashboard)
+ *   - cms/lib/guest-country.js                             (dashboard: preview, validator, guest list)
  * tests/guestCountry.test.ts checks the MCP copy against this one, and this
  * code list against the portal's generated country table.
  */
