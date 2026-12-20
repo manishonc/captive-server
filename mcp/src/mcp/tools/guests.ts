@@ -15,6 +15,7 @@ import {
   tsToIso,
 } from '../shared';
 import { callCmsInternal, cmsErrorMessage } from '../../cmsClient';
+import { guestCallingCode, matchesCountryFilter, normalizeCallingCode, type CountryFilter } from '../../guestCountry';
 
 const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 500;
@@ -44,6 +45,9 @@ function leanGuest(g: GuestDoc, apMap: Map<string, TenantAccessPoint>) {
     email: (d.email as string) ?? null,
     phone: (d.phone as string) ?? null,
     phoneCountryCode: (d.phoneCountryCode as string) ?? null,
+    // The country a campaign's Country filter sees: the calling code of the
+    // number we would text ("41"), null with no usable phone number.
+    countryCallingCode: guestCallingCode(d),
     marketingOptIn: Boolean(d.marketingOptIn),
     // 'unknown' rather than null: it is a targetable audience, not missing data.
     language: guestLanguage(d),
@@ -76,11 +80,12 @@ export function registerGuestTools(server: McpServer): void {
     signedUpBefore?: string;
     includeArchived?: boolean;
     language?: string;
+    country?: CountryFilter;
     limit?: number;
   }>(
     server,
     'list_guests',
-    'List WiFi guests (captured leads) for the authenticated tenant. By default returns guests across all of the tenant\'s venues; narrow with venueId or accessPointId. Optional filters: marketingOptIn, signedUpAfter/signedUpBefore (ISO dates), language, includeArchived. Newest first.',
+    'List WiFi guests (captured leads) for the authenticated tenant. By default returns guests across all of the tenant\'s venues; narrow with venueId or accessPointId. Optional filters: marketingOptIn, signedUpAfter/signedUpBefore (ISO dates), language, country, includeArchived. Newest first.',
     {
       venueId: z.string().optional().describe('Limit to guests captured at this venue (from list_venues).'),
       accessPointId: z.string().optional().describe('Limit to guests captured at this access point.'),
@@ -92,6 +97,17 @@ export function registerGuestTools(server: McpServer): void {
         .enum(['en', 'de', 'it', 'fr', 'unknown'])
         .optional()
         .describe('Only guests who chose this language on the splash screen. "unknown" = no language recorded.'),
+      country: z
+        .object({
+          mode: z.enum(['include', 'exclude']),
+          callingCodes: z.array(z.string()),
+        })
+        .optional()
+        .describe(
+          'Only guests from these countries ("include") or everyone except them ("exclude"), by the '
+          + 'calling code of their phone number without the "+" ("41" Switzerland, "91" India). '
+          + 'Guests with no phone number are left out while this is set, as in a campaign.',
+        ),
       limit: z.number().int().positive().max(MAX_LIMIT).optional().describe(`Max guests to return (default ${DEFAULT_LIMIT}, max ${MAX_LIMIT}).`),
     },
     async (args, extra) => {
@@ -122,6 +138,16 @@ export function registerGuestTools(server: McpServer): void {
         guests = guests.filter((g) => Boolean(g.data.marketingOptIn) === args.marketingOptIn);
       }
       if (args.language) guests = guests.filter((g) => guestLanguage(g.data) === args.language);
+      if (args.country) {
+        const callingCodes: string[] = [];
+        for (const entry of args.country.callingCodes) {
+          const code = normalizeCallingCode(entry);
+          if (!code) return errorResult(`Unknown calling code "${entry}". Use codes like "41", "91" or "1".`);
+          if (!callingCodes.includes(code)) callingCodes.push(code);
+        }
+        const filter = { mode: args.country.mode, callingCodes };
+        guests = guests.filter((g) => matchesCountryFilter(guestCallingCode(g.data), filter));
+      }
       if (args.signedUpAfter) guests = guests.filter((g) => (guestTime(g.data) ?? '') >= args.signedUpAfter!);
       if (args.signedUpBefore) guests = guests.filter((g) => (guestTime(g.data) ?? '') <= args.signedUpBefore!);
 

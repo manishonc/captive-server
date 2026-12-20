@@ -13,6 +13,7 @@
 import { randomUUID } from 'crypto';
 import { validateEmailDesign } from '../emailBlocks/schema';
 import { renderEmailBlocks } from '../emailBlocks/render';
+import { COUNTRY_FILTER_MODES, normalizeCallingCode } from '../guestCountry';
 
 export const COLLECTION = 'CaptivePortal_Campaigns';
 
@@ -346,7 +347,56 @@ function validateSegment(rawSegment: unknown): { segment: Raw } | ValidationErro
     segment.language = raw.language;
   }
 
+  // Optional country targeting (#443). Absent, or no codes, means every
+  // country, so this can never shrink an existing campaign's audience.
+  if (raw.country !== undefined && raw.country !== null) {
+    const result = validateCountry(raw.country);
+    if ('error' in result) return result;
+    if (result.country) segment.country = result.country;
+  }
+
   return { segment };
+}
+
+/**
+ * `segment.country`: { mode: 'include' | 'exclude', callingCodes: ['41', ...] }.
+ * "+41" is accepted and stored as "41". An unknown code is refused rather than
+ * dropped: dropping it would quietly turn "only these" into fewer countries,
+ * or "everyone except" into more guests, than the author asked for.
+ */
+function validateCountry(rawCountry: unknown): { country: Raw | null } | ValidationError {
+  if (typeof rawCountry !== 'object' || Array.isArray(rawCountry)) {
+    return err('segment.country must be an object', 'segment.country', 'invalid_country');
+  }
+  const raw = rawCountry as Raw;
+  if (!(COUNTRY_FILTER_MODES as readonly string[]).includes(raw.mode as string)) {
+    return err(
+      'segment.country.mode must be "include" or "exclude"',
+      'segment.country.mode',
+      'invalid_country_mode',
+    );
+  }
+  if (!Array.isArray(raw.callingCodes)) {
+    return err(
+      'segment.country.callingCodes must be an array of calling codes, e.g. ["41"]',
+      'segment.country.callingCodes',
+      'invalid_calling_codes',
+    );
+  }
+  const callingCodes: string[] = [];
+  for (const entry of raw.callingCodes) {
+    const code = normalizeCallingCode(entry);
+    if (!code) {
+      return err(
+        `Unknown calling code "${String(entry)}" in segment.country.callingCodes`,
+        'segment.country.callingCodes',
+        'unknown_calling_code',
+      );
+    }
+    if (!callingCodes.includes(code)) callingCodes.push(code);
+  }
+  if (callingCodes.length === 0) return { country: null };
+  return { country: { mode: raw.mode, callingCodes } };
 }
 
 function validateTrigger(rawTrigger: unknown): { trigger: Raw } | ValidationError {
